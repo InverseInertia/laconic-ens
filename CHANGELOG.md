@@ -9,6 +9,9 @@ renames **Unreleased** to the tag's heading and starts a new, empty **Unreleased
 
 ## Unreleased
 
+### Fixes
+- **Auto-run no longer leaves a solver out of date** after its inputs change while it runs, as when a plugin writes its block or a setting is changed and changed back: a run discarded because its inputs changed, or whose result could not be stored because the sheet kept changing, is no longer counted as Auto's one try, so Auto solves those inputs again when the sheet comes back to them. An edit made while a run is still starting also discards it, instead of letting a second run start beside it.
+
 ## [v0.6.0](https://github.com/InverseInertia/laconic-ens/releases/tag/v0.6.0) (2026-11-25)
 
 ### New
