@@ -185,3 +185,21 @@ def test_the_row_shows_what_the_block_solves_above_the_values(page):
     assert "x" in text and "4" in text
     assert page.evaluate("(() => { const b = document.querySelector('.solver-box');"
                          " return b.firstElementChild.classList.contains('s-problem'); })()")
+
+
+def test_auto_run_solves_inputs_again_that_a_discarded_run_was_for(page):
+    """A run is discarded when its inputs change under it (a plugin writing its block, a setting changed).
+    When the inputs come back to what it was for, Auto solves them again: a discarded run is not a failure,
+    which Auto tries only once. Each solve here takes a couple of seconds, so the sheet changes during it."""
+    slow = "v = ones(4000, 1)\\ng(t) = max([t, 0])\\nx = 1\\n!root x\\n  autorun: on\\n  equation: x^2 - a + 0 * sum(.g(v))\\n"
+    show(page, "a = 2\\n" + slow)
+    wait_state(page, "ok", timeout=60000)                          # A, solved by Auto
+    running = "Solvers.active && Solvers.active.mode === 'run'"
+    show(page, "a = 3\\n" + slow)                                  # B: Auto starts it
+    page.wait_for_function(running, timeout=30000)
+    show(page, "a = 5\\n" + slow)                                  # C, while B runs: B is discarded, C started
+    page.wait_for_function(f"{running} && Solvers.runs.size >= 3", timeout=30000)
+    show(page, "a = 3\\n" + slow)                                  # B again, while C runs
+    wait_state(page, "ok", timeout=60000)
+    page.wait_for_timeout(300)
+    assert "1.732" in page.inner_text(".s-values")                 # sqrt(3): B solved, not left out of date

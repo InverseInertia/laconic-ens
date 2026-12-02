@@ -144,11 +144,20 @@ const Solvers = (() => {
     const s = r.solver;
     if (active) { host.say("Another solver is running"); return; }
     if (auto) tried.add(s.hash);
-    const {job} = await api("/api/solve/start", {text: host.text(), line: Rows.line(r), mode});
-    active = {job, hash: s.hash, line: Rows.line(r), mode, since: 0, t0: Date.now()};
+    // Active from the moment it is asked for, so an edit while the request is on its way discards it
+    // (after()) and a second run cannot start alongside; the job is known once the server answers.
+    const a = {job: null, hash: s.hash, line: Rows.line(r), mode, since: 0, t0: Date.now()};
+    active = a;
     const prev = runs.get(s.hash);
-    runs.set(s.hash, {state: "running", log: [], message: "", verified: mode === "verify" ? null : prev && prev.verified});
+    const run = {state: "running", log: [], message: "", verified: mode === "verify" ? null : prev && prev.verified};
+    runs.set(s.hash, run);
     repaint();
+    try { a.job = (await api("/api/solve/start", {text: host.text(), line: a.line, mode})).job; }
+    catch (e) { tried.delete(a.hash); conclude(a, run, "failed", e.message); throw e; }
+    if (active !== a) {   // discarded while starting: stop the job it got
+      try { await api(`/api/solve/${a.job}/interrupt`, {}); } catch {}
+      return;
+    }
     tick();
   }
 
@@ -194,7 +203,10 @@ const Solvers = (() => {
         if (!res.ok) break;
         stored = host.edit(text, res.edits);
       }
-      if (res.ok && !stored) res = {ok: false, error: "The sheet kept changing, so the result was not stored"};
+      if (res.ok && !stored) {   // not a failure of the problem: Auto may solve these inputs again
+        res = {ok: false, error: "The sheet kept changing, so the result was not stored"};
+        tried.delete(a.hash);
+      }
       active = null;
       run.state = "done";
       if (res.ok) host.say("Solved and stored");
@@ -205,12 +217,17 @@ const Solvers = (() => {
     repaint(); schedule();
   }
 
-  async function interrupt(why) {
+  // `discarded`: stopped because its inputs changed, not by the user, so if the sheet comes back to
+  // those inputs Auto solves them again (a run the user stopped, or one that failed, it tries once).
+  async function interrupt(why, discarded = false) {
     const a = active;
     if (!a) return;
     active = null;
+    if (discarded) tried.delete(a.hash);
     const run = runs.get(a.hash);
-    try { const v = await api(`/api/solve/${a.job}/interrupt`, {}); run.log.push(v.log[v.log.length - 1]); } catch {}
+    if (a.job) {   // else start() stops the job when it arrives
+      try { const v = await api(`/api/solve/${a.job}/interrupt`, {}); run.log.push(v.log[v.log.length - 1]); } catch {}
+    }
     run.state = "interrupted";
     if (why) run.log.push(why);
     repaint();
@@ -227,7 +244,7 @@ const Solvers = (() => {
   // ---- after each evaluation: stop orphaned runs, start auto-run blocks --------------------------
   function after(newRows) {
     rows = newRows.filter((r) => r.solver);
-    if (active && !rows.some((r) => r.solver.hash === active.hash)) interrupt("The inputs changed while this was running, so the run was discarded.");
+    if (active && !rows.some((r) => r.solver.hash === active.hash)) interrupt("The inputs changed while this was running, so the run was discarded.", true);
     repaint();
     schedule();
   }
