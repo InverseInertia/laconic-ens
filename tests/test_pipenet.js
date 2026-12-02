@@ -470,8 +470,11 @@ eq([P.fmt(1234.5, 'Pa'), P.fmt(0.000012), P.fmt(null), P.fmt(0)], ['1230 Pa', '1
     'a chevron on each straight pipe, out from the source on the supply and back towards it on the return');
   eq((svg.match(/class="flow"/g) || []).length, 6, 'on the straight pipes only: three a side, not the element tiles or the pads');
   eq(P.draw(t, nt, { layer: 's', bounds, inputs: [] }).includes('stroke-dasharray="6 4"'), true, 'without it, the far side is the dashed ghost');
-  eq(P.draw(t, nt, { layer: 's', bounds, inputs: [] }).includes('class="flow"'), false, 'and no chevrons');
+  const plain = P.draw(t, nt, { layer: 's', bounds, inputs: [] });
+  eq([(plain.match(/class="flow"/g) || []).length, plain.includes('class="flow" d="M 81.8 30.2 L 86.2 28 L 81.8 25.8"')], [3, true],
+    'the chevrons without it too, on the side in front only (not its dashed ghost), in the middle of the pipe');
   const same = P.normalize(net([row(0, 0, 5)], '0,0', ['0,5']));
+  eq((P.draw(same, P.network(same), { layer: 's', bounds }).match(/class="flow"/g) || []).length, 4, 'and on a return the same as the supply');
   eq(P.draw(same, P.network(same), { layer: 's', overlay: true, bounds }).includes('y1="35"'), false,
     'a return the same as the supply is not nudged');
 }

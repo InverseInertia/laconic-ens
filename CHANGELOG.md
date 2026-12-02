@@ -10,7 +10,8 @@ renames **Unreleased** to the tag's heading and starts a new, empty **Unreleased
 ## Unreleased
 
 ### New
-- **Pipe network: both sides overlaid**: with the return laid out on its own, **Overlay both sides** (or **O**) draws the supply and the return together in full, the supply nudged down and left and the return up and right, so pipe on both sides reads as two side by side, each with its fittings, elements and segment numbers, and a small chevron in each straight pipe shows which way its water goes. The source and the sinks stay centred where the sides meet. The sheet's preview follows it, and printing or saving both sides puts them on one overlaid drawing. (#191)
+- **Pipe network: flow direction**: a small chevron in each straight pipe shows which way its water goes, out from the source on the supply and back towards it on the return, whether or not the sides are overlaid. (#192)
+- **Pipe network: both sides overlaid**: with the return laid out on its own, **Overlay both sides** (or **O**) draws the supply and the return together in full, the supply nudged down and left and the return up and right, so pipe on both sides reads as two side by side, each with its fittings, elements and segment numbers. The source and the sinks stay centred where the sides meet. The sheet's preview follows it, and printing or saving both sides puts them on one overlaid drawing. (#191)
 
 ### Fixes
 - **Auto-run no longer leaves a solver out of date** after its inputs change while it runs, as when a plugin writes its block or a setting is changed and changed back: a run discarded because its inputs changed, or whose result could not be stored because the sheet kept changing, is no longer counted as Auto's one try, so Auto solves those inputs again when the sheet comes back to them. An edit made while a run is still starting also discards it, instead of letting a second run start beside it. (#190)

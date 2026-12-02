@@ -559,7 +559,7 @@
      end of its data (ringed in the warning colour), elWalls: a Set of the element tiles whose element runs
      against an end of its data (ringed too), as "s:key" or "r:key", or a bare key for the layer in front,
      overlay: draw both layers in full, the supply nudged down and left and the return up and right,
-     with the values of both and a small chevron in each straight pipe the way its water goes, key: "html" when the page shows the key to the
+     with the values of both. A straight pipe drawn in full has a small chevron the way its water goes, key: "html" when the page shows the key to the
      sinks set up alike itself (else it is drawn in the picture's bottom left corner), underlay: leave out
      the paper, so the background image the page puts behind the drawing shows through}. */
   function draw(state, net, opts = {}) {
@@ -593,10 +593,10 @@
       const segOf = new Map();
       for (const s of a.segments) for (const k of s.tiles) if (!segOf.has(k)) segOf.set(k, s);
       const selSeg = selected ? segOf.get(selected) : null;
-      // overlaid, the way the water goes along each straight pipe, from the tile before it in its segment:
-      // out from the source on the supply, back towards it on the return
+      // the way the water goes along each straight pipe drawn in full (not the ghost), from the tile before
+      // it in its segment: out from the source on the supply, back towards it on the return
       const flow = new Map();
-      if (part === 'arms' && opts.overlay) for (const sg of a.segments) sg.tiles.forEach((k, i) => {
+      if (!ghost && part !== 'bodies') for (const sg of a.segments) sg.tiles.forEach((k, i) => {
         const prev = i ? sg.tiles[i - 1] : sg.from;
         if (!prev || flow.has(k)) return;
         const [r, c] = at(k), [pr, pc] = at(prev), d = [N, E, S, W].find((q) => DR[q] === Math.sign(r - pr) && DC[q] === Math.sign(c - pc));
