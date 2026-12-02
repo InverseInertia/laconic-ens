@@ -80,7 +80,7 @@
     clearTimeout(previewTimer);
     previewTimer = setTimeout(() => {
       if (!Object.keys(state.cells).length) return;
-      post({ type: 'lens:preview', svg: P.draw(state, net, { theme: svgTheme(), grid: false, inputs, layer: 's' }) });
+      post({ type: 'lens:preview', svg: P.draw(state, net, { theme: svgTheme(), grid: false, inputs, layer: 's', overlay: state.overlay }) });
     }, 400);
   }
 
@@ -161,7 +161,7 @@
     const placed = {};
     const svg = P.draw(state, net, { theme: svgTheme(), selected, inputs, bounds: b, layer: front(), effort: drag ? 30 : 300,
       prev: lastPlaced, placed, key: 'html', underlay: shown, walls: new Set(Object.keys(walls)),
-      elWalls: new Set(Object.keys(elWalls).filter((x) => x.startsWith(front() + ':')).map((x) => x.slice(2))) });
+      overlay: state.overlay, elWalls: new Set(Object.keys(elWalls).filter((x) => state.overlay || x.startsWith(front() + ':'))) });
     lastPlaced = placed;
     sinkKey();
     const doc = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
@@ -187,6 +187,10 @@
     $('#size').value = state.nps || 'custom'; $('#sch').value = state.sch;
     $('#diaRow').hidden = !!state.nps;
     $('#sides').hidden = state.ret !== 'separate';
+    $('#overlay').checked = !!state.overlay;
+    $('#sidesHint').textContent = state.overlay
+      ? 'Both sides are drawn, the supply nudged down and left, the return up and right; the tools work on the one chosen above.'
+      : 'The other side is drawn dashed behind. The source and the sinks are on both.';
     for (const btn of document.querySelectorAll('[data-layer]')) btn.setAttribute('aria-pressed', String(btn.dataset.layer === front()));
     document.body.dataset.layer = front();
     document.body.dataset.tool = tool;
@@ -450,6 +454,7 @@
     else if (k === 'r' && selected && cells()[selected]) edit(() => { const t = cells()[selected]; t.p = P.rotate(t.p); });
     else if ((k === 'delete' || k === 'backspace') && selected) edit(() => { eraseAt(selected); selected = null; });
     else if (k === 'f' && state.ret === 'separate') flip();
+    else if (k === 'o' && !ev.ctrlKey && !ev.metaKey && state.ret === 'separate') edit(() => { state.overlay = !state.overlay; });
     else if (k === 'd') { tool = 'draw'; refresh(); }
     else if (k === 's') { tool = 'select'; refresh(); }
     else if (k === 'e') { tool = 'erase'; refresh(); }
@@ -476,6 +481,8 @@
   $('#dpv').onchange = (e) => { const x = parseFloat(e.target.value); if (isFinite(x) && x >= 0) edit(() => { state.dp.v = x; }); else refresh(); };
   $('#dpu').onchange = (e) => edit(() => { state.dp.u = e.target.value; });
   $('#hold').onchange = (e) => edit(() => { state.hold = e.target.value; });
+  // Overlay: both sides drawn in full, nudged apart, here, in the sheet's preview and in print
+  $('#overlay').onchange = (e) => edit(() => { state.overlay = e.target.checked; });
   $('#solver').replaceChildren(...P.SOLVERS.map(([n, name, what]) => Object.assign(document.createElement('option'), { value: String(n), textContent: name, title: what })));
   $('#solver').onchange = (e) => edit(() => { state.solver = +e.target.value; });
   $('#qu').replaceChildren(...P.Q_UNITS.map(([u]) => Object.assign(document.createElement('option'), { value: u, textContent: u })));
@@ -885,6 +892,7 @@
     $('#prOrient').value = pr.orient;
     setNum($('#prW'), pr.w); setNum($('#prH'), pr.h); setNum($('#prScale'), pr.scale);
     $('#prBothRow').hidden = state.ret !== 'separate';
+    $('#prBothRow').lastChild.textContent = state.overlay ? ' Both sides (supply and return), overlaid' : ' Both sides (supply and return)';
     $('#prBgRow').hidden = !(state.bg && bg.key === state.bg.key && bg.data);
     const page = printPage();
     $('#prSize').textContent = page ? `${(page.w / 25.4).toFixed(1)} × ${(page.h / 25.4).toFixed(1)} in (${Math.round(page.w)} × ${Math.round(page.h)} mm)` : '';
@@ -937,18 +945,19 @@
   }
   // Each side's drawing in print colours (the drawing's own light defaults), with the background image under it.
   function printDrawings() {
-    const layers = state.ret === 'separate' && $('#prBoth').checked ? ['s', 'r'] : [front()];
+    const both = state.ret === 'separate' && $('#prBoth').checked, together = both && state.overlay;
+    const layers = both && !together ? ['s', 'r'] : [front()];
     const withBg = !!(state.bg && bg.key === state.bg.key && bg.data) && $('#prBg').checked;
     const box = (() => { const b = P.bounds(state, 1), g = withBg && P.backdrop(state); return g ? grow(b, g) : b; })();
     return layers.map((L) => {
-      let svg = P.draw(state, net, { inputs, layer: L, grid: $('#prGrid').checked, bounds: box, effort: 400, key: 'svg',
+      let svg = P.draw(state, net, { inputs, layer: L, grid: $('#prGrid').checked, bounds: box, effort: 400, key: 'svg', overlay: together,
         walls: new Set(Object.keys(walls)), underlay: withBg, theme: { sans: 'sans-serif' } });
       if (withBg) {
         const g = state.bg, X = (g.x - box.c0) * P.CELL, Y = (g.y - box.r0) * P.CELL;
         svg = svg.replace(/^(<svg\b[^>]*>)/, (head) => `${head}<rect width="100%" height="100%" fill="#ffffff"/>`
           + `<image href="${bg.data}" x="${X}" y="${Y}" width="${g.w * P.CELL}" height="${g.w * g.ar * P.CELL}" opacity="${g.o}" preserveAspectRatio="none"/>`);
       }
-      return { svg, label: layers.length > 1 ? (L === 'r' ? 'Return' : 'Supply') : '' };
+      return { svg, label: together ? 'Supply and return' : layers.length > 1 ? (L === 'r' ? 'Return' : 'Supply') : '' };
     });
   }
   function printPage() {

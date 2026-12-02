@@ -128,7 +128,7 @@
   }
 
   function blank() {
-    return { v: 1, units: { L: 'ft', D: 'in' }, cell: 10, D: 4, nps: '4', sch: '40', ret: 'same', method: 1, solver: 1, hold: 'flow', q: { v: 100, u: 'gal/min' }, dp: { v: 0.1, u: 'psi' },
+    return { v: 1, units: { L: 'ft', D: 'in' }, cell: 10, D: 4, nps: '4', sch: '40', ret: 'same', overlay: false, method: 1, solver: 1, hold: 'flow', q: { v: 100, u: 'gal/min' }, dp: { v: 0.1, u: 'psi' },
       show: { numbers: true, size: false, L: false, D: false, hx: false, pump: false, valve: false, hide: [] },
       cells: {}, rcells: {} };
   }
@@ -142,7 +142,7 @@
       v: 1,
       units: { L: ['ft', 'm', 'in', 'mm'].includes(s.units && s.units.L) ? s.units.L : b.units.L,
                D: ['in', 'mm', 'ft', 'm'].includes(s.units && s.units.D) ? s.units.D : b.units.D },
-      cell: num(s.cell, b.cell), D: num(s.D, b.D), ret: s.ret === 'separate' ? 'separate' : 'same',
+      cell: num(s.cell, b.cell), D: num(s.D, b.D), ret: s.ret === 'separate' ? 'separate' : 'same', overlay: s.overlay === true,
       nps: s.nps === null ? null : SIZE.has(s.nps) ? s.nps : b.nps, sch: SCHEDULES.includes(s.sch) ? s.sch : b.sch,
       method: [1, 2, 3].includes(s.method) ? s.method : b.method,
       hold: s.hold === 'dp' ? 'dp' : 'flow',
@@ -556,8 +556,10 @@
      the grid (the editor) or not (the preview), inputs: the !pluginvar values, effort: how hard `layout`
      works at the balloons (less while the mouse drags), prev: where they were last time (id -> {x, y}),
      placed: an object to fill with where they are now, walls: a Set of the sinks whose spur runs against an
-     end of its data (ringed in the warning colour), elWalls: a Set of the element tiles (in the layer in front)
-     whose element runs against an end of its data (ringed too), key: "html" when the page shows the key to the
+     end of its data (ringed in the warning colour), elWalls: a Set of the element tiles whose element runs
+     against an end of its data (ringed too), as "s:key" or "r:key", or a bare key for the layer in front,
+     overlay: draw both layers in full, the supply nudged down and left and the return up and right,
+     with the values of both and a small chevron in each straight pipe the way its water goes, key: "html" when the page shows the key to the
      sinks set up alike itself (else it is drawn in the picture's bottom left corner), underlay: leave out
      the paper, so the background image the page puts behind the drawing shows through}. */
   function draw(state, net, opts = {}) {
@@ -580,15 +582,30 @@
     // One layer's tiles, in its colour; `selected` only on the layer in front. The layer behind is a
     // `ghost`: thin dashed centre lines and no pads, so it reads as a reference, not as pipe. A pipe on
     // the layer in front that the source does not reach is drawn hollow: an outline with no water in it.
-    const tiles = (cells, layer, color0, selected, ghost = false) => {
+    // Overlaid (opts.overlay), both layers are drawn in full, each nudged an eighth of a square off the
+    // middle, the supply down and left and the return up and right, so a pipe on both sides shows as two
+    // side by side. `part` is then "arms" (the pads' pipe stubs, nudged with their layer, but not the pads)
+    // or "bodies" (only the pads, in the middle of their squares, where the two layers meet).
+    const tiles = (cells, layer, color0, selected, ghost = false, part = 'all', ox = 0, oy = 0) => {
       const a = layer === 'r' ? net.r : net.s;
       const bad = new Set(net.errors.filter((e) => e.layer === layer).map((e) => e.key).filter(Boolean));
       const loose = new Set(net.warnings.filter((w) => w.layer === layer && w.keys).flatMap((w) => w.keys));
       const segOf = new Map();
       for (const s of a.segments) for (const k of s.tiles) if (!segOf.has(k)) segOf.set(k, s);
       const selSeg = selected ? segOf.get(selected) : null;
+      // overlaid, the way the water goes along each straight pipe, from the tile before it in its segment:
+      // out from the source on the supply, back towards it on the return
+      const flow = new Map();
+      if (part === 'arms' && opts.overlay) for (const sg of a.segments) sg.tiles.forEach((k, i) => {
+        const prev = i ? sg.tiles[i - 1] : sg.from;
+        if (!prev || flow.has(k)) return;
+        const [r, c] = at(k), [pr, pc] = at(prev), d = [N, E, S, W].find((q) => DR[q] === Math.sign(r - pr) && DC[q] === Math.sign(c - pc));
+        if (d) flow.set(k, layer === 'r' ? OPP[d] : d);
+      });
       for (const [k, tile] of Object.entries(cells)) {
-        const [r, c] = at(k), cx = x(c) + h, cy = y(r) + h;
+        const pad = tile.t !== 'pipe';
+        if (part === 'bodies' && !pad) continue;
+        const [r, c] = at(k), xl = x(c) + ox, yt = y(r) + oy, cx = xl + h, cy = yt + h;
         const seg = segOf.get(k);
         const sh = shape(tile);
         if (ghost) {
@@ -600,26 +617,27 @@
         const hollow = loose.has(k);
         let color = hollow ? th.rule : color0;
         if (selSeg && seg === selSeg) color = th.hi;   // the selected tile's segment, in the theme's accent
-        if (bad.has(k)) out.push(`<rect x="${x(c) + 2}" y="${y(r) + 2}" width="${CELL - 4}" height="${CELL - 4}" fill="none" stroke="${esc(th.err)}" stroke-width="2" stroke-dasharray="4 3"/>`);
-        if (selected === k) out.push(`<rect x="${x(c) + 1}" y="${y(r) + 1}" width="${CELL - 2}" height="${CELL - 2}" fill="none" stroke="${esc(th.hi)}" stroke-width="2"/>`);
+        if (bad.has(k) && part !== 'bodies') out.push(`<rect x="${x(c) + 2}" y="${y(r) + 2}" width="${CELL - 4}" height="${CELL - 4}" fill="none" stroke="${esc(th.err)}" stroke-width="2" stroke-dasharray="4 3"/>`);
+        if (selected === k && !(part === 'arms' && pad)) out.push(`<rect x="${x(c) + 1}" y="${y(r) + 1}" width="${CELL - 2}" height="${CELL - 2}" fill="none" stroke="${esc(th.hi)}" stroke-width="2"/>`);
         const arm = (d, len = h) => {
           const line = (stroke, width) => `<line x1="${cx}" y1="${cy}" x2="${cx + DC[d] * len}" y2="${cy + DR[d] * len}" stroke="${esc(stroke)}" stroke-width="${width}" stroke-linecap="butt"/>`;
           return hollow && tile.t === 'pipe' ? line(color, pw) + line(th.paper, pw - 4) : line(color, pw);
         };
+        if (pad && part === 'arms') { for (const d of bits(tile.p)) out.push(arm(d)); continue; }
         if (sh === 'cross') {
-          out.push(`<line x1="${cx}" y1="${y(r)}" x2="${cx}" y2="${y(r) + CELL}" stroke="${esc(color)}" stroke-width="${pw}"/>`);
+          out.push(`<line x1="${cx}" y1="${yt}" x2="${cx}" y2="${yt + CELL}" stroke="${esc(color)}" stroke-width="${pw}"/>`);
           const hop = 11;
-          out.push(`<path d="M ${x(c)} ${cy} H ${cx - hop} A ${hop} ${hop} 0 0 1 ${cx + hop} ${cy} H ${x(c) + CELL}" fill="none" stroke="${esc(th.paper)}" stroke-width="${pw + 6}"/>`);
-          out.push(`<path d="M ${x(c)} ${cy} H ${cx - hop} A ${hop} ${hop} 0 0 1 ${cx + hop} ${cy} H ${x(c) + CELL}" fill="none" stroke="${esc(color)}" stroke-width="${pw}"/>`);
+          out.push(`<path d="M ${xl} ${cy} H ${cx - hop} A ${hop} ${hop} 0 0 1 ${cx + hop} ${cy} H ${xl + CELL}" fill="none" stroke="${esc(th.paper)}" stroke-width="${pw + 6}"/>`);
+          out.push(`<path d="M ${xl} ${cy} H ${cx - hop} A ${hop} ${hop} 0 0 1 ${cx + hop} ${cy} H ${xl + CELL}" fill="none" stroke="${esc(color)}" stroke-width="${pw}"/>`);
         } else if (sh === 'source') {
-          for (const d of bits(tile.p)) out.push(arm(d));
+          if (part === 'all') for (const d of bits(tile.p)) out.push(arm(d));
           out.push(`<circle cx="${cx}" cy="${cy}" r="${h - 9}" fill="${esc(th.paper)}" stroke="${esc(color)}" stroke-width="3"/>`);
           // the pump's triangle points the way the water leaves it: out on the supply, in on the return
           const side0 = bits(tile.p)[0] || E, d = layer === 'r' ? OPP[side0] : side0, tr = h - 14;
           const px = DC[d], py = DR[d], qx = -py, qy = px;
           out.push(`<path d="M ${cx + px * tr} ${cy + py * tr} L ${cx - px * tr * 0.6 + qx * tr * 0.8} ${cy - py * tr * 0.6 + qy * tr * 0.8} L ${cx - px * tr * 0.6 - qx * tr * 0.8} ${cy - py * tr * 0.6 - qy * tr * 0.8} Z" fill="${esc(color)}"/>`);
         } else if (sh === 'sink') {
-          for (const d of bits(tile.p)) out.push(arm(d));
+          if (part === 'all') for (const d of bits(tile.p)) out.push(arm(d));
           const s = h - 10;
           out.push(`<rect x="${cx - s}" y="${cy - s}" width="${2 * s}" height="${2 * s}" fill="${esc(th.paper)}" stroke="${esc(color)}" stroke-width="3"/>`);
           out.push(`<path d="M ${cx - s + 4} ${cy + 6} l 5 -12 l 5 12 l 5 -12 l 5 12 l 5 -12" fill="none" stroke="${esc(color)}" stroke-width="2"/>`);
@@ -634,7 +652,7 @@
           const segHere = a.segments.find((x) => x.from === k && x.el);
           const along = segHere ? (layer === 'r' ? OPP[segHere.out] : segHere.out) : bits(tile.p)[0];
           const px = DC[along], py = DR[along];
-          if (opts.elWalls && opts.elWalls.has(k)) out.push(`<rect x="${cx - 19}" y="${cy - 19}" width="38" height="38" rx="4" fill="none" stroke="${esc(th.err)}" stroke-width="2.5" stroke-dasharray="5 3"/>`);
+          if (opts.elWalls && (opts.elWalls.has(`${layer}:${k}`) || (layer === front && opts.elWalls.has(k)))) out.push(`<rect x="${cx - 19}" y="${cy - 19}" width="38" height="38" rx="4" fill="none" stroke="${esc(th.err)}" stroke-width="2.5" stroke-dasharray="5 3"/>`);
           if (tile.e.k === 'pump') {
             const tr = 9, qx = -py, qy = px;
             out.push(`<circle cx="${cx}" cy="${cy}" r="14" fill="${esc(th.paper)}" stroke="${esc(color)}" stroke-width="2.5"/>`);
@@ -648,17 +666,29 @@
         } else {
           for (const d of bits(tile.p)) out.push(arm(d));
           if (bits(tile.p).length > 1 && !hollow) out.push(`<circle cx="${cx}" cy="${cy}" r="${pw / 2}" fill="${esc(color)}"/>`);
+          if (sh === 'straight' && !hollow && flow.has(k)) {   // a small chevron in the pipe, the way the water goes
+            const d = flow.get(k), px = DC[d], py = DR[d], qx = -py, qy = px, e = 2.2;
+            out.push(`<path class="flow" d="M ${cx - px * e + qx * e} ${cy - py * e + qy * e} L ${cx + px * e} ${cy + py * e} L ${cx - px * e - qx * e} ${cy - py * e - qy * e}" fill="none" stroke="${esc(th.paper)}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" opacity="0.85"/>`);
+          }
           if (sh === 'stub') out.push(`<path d="M ${cx - 7} ${cy - 7} l 14 14 m 0 -14 l -14 14" stroke="${esc(th.err)}" stroke-width="3"/>`);
         }
       }
     };
-    if (!net.same) {   // the far side, as a dashed ghost, behind
-      const back = front === 's' ? 'r' : 's';
-      out.push('<g class="back" opacity="0.6">');
-      tiles(back === 'r' ? state.rcells : state.cells, back, back === 'r' ? th.ret : th.ink, null, true);
-      out.push('</g>');
+    const overlay = !net.same && !!opts.overlay, back = front === 's' ? 'r' : 's';
+    const cellsOf = (L) => (L === 'r' ? state.rcells : state.cells), inkOf = (L) => (L === 'r' ? th.ret : th.ink);
+    const OFF = CELL / 8, shift = (L) => (overlay ? (L === 'r' ? [OFF, -OFF] : [-OFF, OFF]) : [0, 0]);
+    if (overlay) {   // both sides in full, nudged apart, and the pads over them where they meet
+      tiles(cellsOf(back), back, inkOf(back), null, false, 'arms', ...shift(back));
+      tiles(cellsOf(front), front, inkOf(front), opts.selected, false, 'arms', ...shift(front));
+      tiles(cellsOf(front), front, inkOf(front), opts.selected, false, 'bodies');
+    } else {
+      if (!net.same) {   // the far side, as a dashed ghost, behind
+        out.push('<g class="back" opacity="0.6">');
+        tiles(cellsOf(back), back, inkOf(back), null, true);
+        out.push('</g>');
+      }
+      tiles(cellsOf(front), front, inkOf(front), opts.selected);
     }
-    tiles(front === 'r' ? state.rcells : state.cells, front, front === 'r' ? th.ret : th.ink, opts.selected);
 
     // numbers and values: each segment of the layer in front at its middle tile, each sink beside it.
     // The values are balloons: each wants to sit beside its pipe or sink, and `layout` picks the spot
@@ -675,17 +705,19 @@
     const show = state.show || blank().show, hidden = new Set(show.hide || []);
     const names = curveNames(opts.inputs);
     if (!net.errors.length) {
-      const a = front === 'r' ? net.r : net.s, cells = front === 'r' ? state.rcells : state.cells;
-      const own = (front === 'r' && !net.same ? vals.rsegments : vals.segments).filter((v) => !hidden.has(v.name));
-      const prefix = front === 'r' && !net.same ? 'R' : '';
+      const cells = cellsOf(front);
+      for (const L of overlay ? [back, front] : [front]) {
+      const a = L === 'r' ? net.r : net.s, lc = cellsOf(L), [ox, oy] = shift(L);
+      const own = (L === 'r' && !net.same ? vals.rsegments : vals.segments).filter((v) => !hidden.has(v.name));
+      const prefix = L === 'r' && !net.same ? 'R' : '';
       for (const s of a.segments) {
         if (!s.tiles.length || s.row === undefined) continue;
         const mine = s.tiles.length > 1 ? s.tiles.slice(0, -1) : s.tiles;   // not the tee or sink it ends at
         const mid = mine[Math.floor((mine.length - 1) / 2)];
         const [r, c] = at(mid);
-        let cx = x(c) + h, cy = y(r) + h;
+        let cx = x(c) + h + ox, cy = y(r) + h + oy;
         // a segment of one tile that holds an element: its number at the tile's upstream edge, clear of the symbol
-        if (cells[mid] && cells[mid].e && s.from) {
+        if (lc[mid] && lc[mid].e && s.from) {
           const [fr, fc] = at(s.from);
           cx += Math.sign(fc - c) * h * 0.95; cy += Math.sign(fr - r) * h * 0.95;
         }
@@ -697,22 +729,25 @@
         if (s.el && s.el.k === 'pump' && show.pump) lines.push({ text: `in-line pump ${curveName(names.pumps, s.el.n)}` });
         for (const v of own) lines.push({ text: `${v.name} ${fmt(v.values[s.row], v.unit)}`, soft: v.stale });
         if (lines.length) {
-          const vertical = !(cells[mid].p & (E | W));
-          const id = `${front}${s.row}`;
+          const vertical = !(lc[mid].p & (E | W));
+          const id = `${L}${s.row}`;
           if (vertical) balloon(id, cx, cy, cx + 16, cy - (lines.length * LH) / 2 + 9, lines);
           else balloon(id, cx, cy, cx - 8, cy + 28, lines);
         }
         if (!show.numbers) continue;
         const rr = prefix ? 12 : 10;
+        // overlaid, each side's number twice as far out again on its side's diagonal, clear of the other's
+        if (overlay) { cx += ox * 2; cy += oy * 2; }
         obstacles.push({ x: cx - rr - 2, y: cy - rr - 2, w: 2 * rr + 4, h: 2 * rr + 4 });
-        out.push(`<circle cx="${cx}" cy="${cy}" r="${rr}" fill="${esc(th.paper)}" stroke="${esc(front === 'r' ? th.ret : th.ink)}" stroke-width="2"/>`);
+        out.push(`<circle cx="${cx}" cy="${cy}" r="${rr}" fill="${esc(th.paper)}" stroke="${esc(inkOf(L))}" stroke-width="2"/>`);
         out.push(`<text x="${cx}" y="${cy + 4}" font-size="${prefix ? 10 : 11}" font-weight="600" text-anchor="middle" fill="${esc(th.text)}">${prefix}${s.row + 1}</text>`);
       }
-      for (const [k, t] of Object.entries(cells)) {
-        const [r, c] = at(k), cx = x(c) + h, cy = y(r) + h;
+      for (const [k, t] of Object.entries(lc)) {
+        const [r, c] = at(k), cx = x(c) + h + ox, cy = y(r) + h + oy;
         for (const d of bits(t.p)) pipes.push(DC[d] ? { x: Math.min(cx, cx + DC[d] * h), y: cy - 5, w: h, h: 10 } : { x: cx - 5, y: Math.min(cy, cy + DR[d] * h), w: 10, h });
-        if (t.t === 'pipe') continue;
+        if (t.t === 'pipe' || L !== front) continue;
         obstacles.push({ x: x(c) + 8, y: y(r) + 8, w: CELL - 16, h: CELL - 16 });
+      }
       }
       // Sinks set up alike share their exchanger, circulator and valve: those lines go in the key, by
       // their mark, rather than in each sink's balloon.

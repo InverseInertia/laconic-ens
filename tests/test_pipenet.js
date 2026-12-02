@@ -448,4 +448,32 @@ eq([P.fmt(1234.5, 'Pa'), P.fmt(0.000012), P.fmt(null), P.fmt(0)], ['1230 Pa', '1
   eq(/<circle cx="[\d.]+" cy="[\d.]+" r="14"/.test(P.draw(t, P.network(t), { layer: 'r' })), true, 'the pump, on the return');
 }
 
+// --- both sides overlaid ------------------------------------------------------------------------------
+{
+  // the same run on both sides, a cooler on the supply's fourth tile and a pump on the return's third
+  const t = P.normalize(net([row(0, 0, 5)], '0,0', ['0,5']));
+  t.ret = 'separate'; P.copySupply(t); t.cells['0,3'].e = { k: 'hx', n: 2 }; t.rcells['0,2'].e = { k: 'pump', n: 3 };
+  eq([P.blank().overlay, P.normalize({ overlay: true }).overlay, P.normalize({ overlay: 'yes' }).overlay], [false, true, false],
+    'overlay is off unless the state says true');
+  const nt = P.network(t), bounds = { r0: 0, c0: 0, r1: 0, c1: 5 };
+  const svg = P.draw(t, nt, { layer: 's', overlay: true, bounds, inputs: [] });
+  // a square is 56 across, its middle at 28; each side is nudged 7: the supply down (35), the return up (21)
+  eq([/y1="35" x2="[\d.]+" y2="35" stroke="#1f5fa8"/.test(svg), /y1="21" x2="[\d.]+" y2="21" stroke="#00838f"/.test(svg)], [true, true],
+    'the supply is drawn nudged down, the return up, both in full');
+  eq([/y1="28" x2="[\d.]+" y2="28" stroke/.test(svg), svg.includes('stroke-dasharray="6 4"')], [false, false], 'nothing in the middle, and no dashed ghost');
+  eq([svg.includes('<rect x="174" y="26" width="30" height="18"'), svg.includes('<circle cx="147" cy="21" r="14"')], [true, true],
+    'the cooler nudged down and left with the supply, the pump up and right with the return');
+  eq(svg.includes('<rect x="290" y="10" width="36" height="36"'), true, 'the sink in the middle of its square, where the two sides meet');
+  eq([/>R1<\/text>/.test(svg), />1<\/text>/.test(svg)], [true, true], 'the numbers of both sides');
+  // chevrons the way the water goes: the supply's second tile (middle at 77, 35) out east, the return's (91, 21) back west
+  eq([svg.includes('class="flow" d="M 74.8 37.2 L 79.2 35 L 74.8 32.8"'), svg.includes('class="flow" d="M 93.2 18.8 L 88.8 21 L 93.2 23.2"')], [true, true],
+    'a chevron on each straight pipe, out from the source on the supply and back towards it on the return');
+  eq((svg.match(/class="flow"/g) || []).length, 6, 'on the straight pipes only: three a side, not the element tiles or the pads');
+  eq(P.draw(t, nt, { layer: 's', bounds, inputs: [] }).includes('stroke-dasharray="6 4"'), true, 'without it, the far side is the dashed ghost');
+  eq(P.draw(t, nt, { layer: 's', bounds, inputs: [] }).includes('class="flow"'), false, 'and no chevrons');
+  const same = P.normalize(net([row(0, 0, 5)], '0,0', ['0,5']));
+  eq(P.draw(same, P.network(same), { layer: 's', overlay: true, bounds }).includes('y1="35"'), false,
+    'a return the same as the supply is not nudged');
+}
+
 console.log(`pipenet: ${n} checks passed`);

@@ -666,3 +666,31 @@ def test_a_sheet_run_during_a_plugin_write_does_not_undo_it(page):
     assert frame.locator("#canvas g.back").count() == 1
     page.wait_for_function("document.querySelector('#src').value.includes('\"ret\":\"separate\"')")
     assert frame.locator("#ret").input_value() == "separate"
+
+
+def test_both_sides_overlaid_nudged_apart_in_the_editor_and_in_print(page, tmp_path):
+    show(page, SHEET)
+    frame = opened(page)
+    frame.locator("#example").click()
+    frame.locator("#ret").select_option("separate")
+    frame.locator("#sides").wait_for(state="visible")
+    assert frame.locator("#canvas g.back").count() == 1              # the far side, a ghost
+    frame.locator("#overlay").check()
+    page.wait_for_function("document.querySelector('#src').value.includes('\"overlay\":true')")
+    assert frame.locator("#canvas g.back").count() == 0              # both drawn in full
+    lines = frame.locator("#canvas").evaluate(
+        "c => [...c.querySelectorAll('line')].map(l => [l.getAttribute('y1'), l.getAttribute('stroke')])")
+    ys = {round(float(y)) % 56 for y, s in lines if s and s.lower() not in ("#e3eaf1",)}
+    assert 35 in ys and 21 in ys                                       # the supply nudged down, the return up
+    frame.locator("text:has-text('R1')").first.wait_for()            # the return's numbers too
+    frame.locator("#printOpen").click()
+    frame.locator("#printPanel:not([hidden])").wait_for()
+    assert "overlaid" in frame.locator("#prBothRow").inner_text()
+    with page.expect_download() as dl:
+        frame.locator("#prSave").click()
+    svg = open(dl.value.path(), encoding="utf-8").read()
+    assert ">Supply and return<" in svg and ">Supply<" not in svg and ">Return<" not in svg   # one drawing, both sides
+    frame.locator("#prClose").click()
+    frame.locator("#overlay").uncheck()
+    page.wait_for_function("document.querySelector('#src').value.includes('\"overlay\":false')")
+    assert frame.locator("#canvas g.back").count() == 1
