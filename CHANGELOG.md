@@ -9,6 +9,8 @@ renames **Unreleased** to the tag's heading and starts a new, empty **Unreleased
 
 ## Unreleased
 
+## [v0.6.1](https://github.com/InverseInertia/laconic-ens/releases/tag/v0.6.1) (2026-12-03)
+
 ### New
 - **Pipe network: sinks alike by their spurs, and marks that stay**: a sink's spur pipe and length, on both sides, now count with its exchanger, circulator, valve and extra K for which sinks are alike. They are set in the sink's panel, where **All N alike** changes them for every sink of the group on both sides, and **Copy settings to…** copies them. A group's mark no longer changes when its settings do: each group keeps the mark most of its sinks had, so only the marks that must change do. The sink's panel offers other free marks to pick from, and **Roll** offers more. (#192)
 - **Pipe network: flow direction**: a small chevron in each straight pipe shows which way its water goes, out from the source on the supply and back towards it on the return, whether or not the sides are overlaid. (#192)
