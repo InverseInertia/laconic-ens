@@ -448,15 +448,16 @@ def test_a_sinks_settings_are_copied_to_others_and_sinks_alike_are_marked(page):
     page.wait_for_function("document.querySelector('#src').value.includes('#@ state')")
     frame.locator("#segments th:has-text('Q gal/min')").wait_for()     # the sheet has run on it
     marks = lambda: frame.locator("#canvas g.twin").count()
-    assert marks() == 8                                    # the example's sinks start alike
-    # S1 takes exchanger 2: it is like no other now
+    # the example's sinks are alike by their spurs: S2, S4, S6 and S8 (40 ft), S5 and S7 (50 ft); S1 (30) and S3 (20) alone
+    assert marks() == 6
+    # S1 takes exchanger 2: like no other still
     frame.locator("#sinks tbody tr").first.click()
     field = frame.locator("#inspector label:has-text('Exchanger curve') input")
     field.fill("2")
     field.press("Enter")
     page.wait_for_function("document.querySelector('#src').value.match(/  exchangers! = \\[2; 1;/)")
     frame.locator("#inspector p:has-text('Set up like no other sink')").wait_for()
-    assert marks() == 7
+    assert marks() == 6
     # Copy settings to…, then click S2's tile
     frame.locator("#inspector button:has-text('Copy settings to')").click()
     frame.locator("#inspector p:has-text('Click sinks to give them S1')").wait_for()
@@ -472,7 +473,7 @@ def test_a_sinks_settings_are_copied_to_others_and_sinks_alike_are_marked(page):
     box = frame.locator("#canvas").bounding_box()
     page.mouse.click(box["x"] + (c - c0 + 0.5) * 56, box["y"] + (r - r0 + 0.5) * 56)
     page.wait_for_function("document.querySelector('#src').value.match(/  exchangers! = \\[2; 2; 1;/)")
-    assert marks() == 8                                    # S1 and S2 alike, the other six alike
+    assert marks() == 7                                    # S2 took S1's settings and spur: S1 and S2 alike, S4, S6, S8 and S5, S7
     page.keyboard.press("Escape")
     frame.locator("#inspector p:has-text('Set up like S2')").wait_for()
     assert banner.is_hidden()
@@ -551,8 +552,8 @@ def test_the_key_to_sinks_alike_stays_in_sight_and_their_balloons_leave_out_what
     assert key.is_hidden()                                             # nothing shared is drawn yet
     frame.locator("#showSets label:has-text('Exchanger curve') input").check()
     key.wait_for(state="visible")
-    assert key.locator(".key-row").count() == 1 and "hx curve 1" in key.inner_text()   # the eight sinks are alike
-    assert "hx curve" not in frame.locator("#canvas").evaluate("s => s.textContent")        # not in their balloons
+    assert key.locator(".key-row").count() == 2 and "hx curve 1" in key.inner_text()   # two groups alike, by their spurs
+    assert frame.locator("#canvas").evaluate("s => s.textContent").count("hx curve") == 2   # only S1 and S3, alike with none, say it
     main = frame.locator("main").bounding_box()
     frame.locator("main").evaluate("m => { m.scrollLeft = m.scrollWidth; m.scrollTop = m.scrollHeight; }")
     box = key.bounding_box()
@@ -694,3 +695,50 @@ def test_both_sides_overlaid_nudged_apart_in_the_editor_and_in_print(page, tmp_p
     frame.locator("#overlay").uncheck()
     page.wait_for_function("document.querySelector('#src').value.includes('\"overlay\":false')")
     assert frame.locator("#canvas g.back").count() == 1
+
+
+# a trunk with two sinks straight off tees (S2 at 1,4 and S3 at 1,2: spurs of their sink tile only)
+# and S1 at its end, two squares on
+TEES = ('{"v":1,"cell":10,"nps":"4","sch":"40","cells":{"0,0":{"t":"source","p":2},"0,1":{"t":"pipe","p":10},'
+        '"0,2":{"t":"pipe","p":14},"0,3":{"t":"pipe","p":10},"0,4":{"t":"pipe","p":14},"0,5":{"t":"pipe","p":10},'
+        '"0,6":{"t":"sink","p":8,"x":1,"s":1},"1,2":{"t":"sink","p":1,"x":1,"s":1},"1,4":{"t":"sink","p":1,"x":1,"s":1}}}')
+
+
+def test_a_sinks_spur_takes_a_pipe_and_length_alone_or_with_the_sinks_alike_and_their_mark_is_chosen(page):
+    import json
+    show(page, "!plugin pipenet\n  #@ state " + TEES + "\n" + SHEET.split("\n", 1)[1])
+    frame = opened(page)
+    frame.locator("#canvas g.twin").first.wait_for()
+    state = lambda: json.loads(next(l for l in value(page).split("\n") if l.startswith("  #@ state "))[len("  #@ state "):])
+    marks = lambda: frame.locator("#canvas g.twin").count()
+    assert marks() == 2                                                   # S2 and S3 alike
+    # S2's spur is only its sink: its pipe is set all the same, on its own
+    frame.locator("#sinks tbody tr").nth(1).click()
+    frame.locator("#inspector select[aria-label='Spur pipe size']").select_option("2")
+    page.wait_for_function("document.querySelector('#src').value.includes('D_h! = [4.026; 2.067; 4.026;')")
+    frame.locator("#canvas g.twin").first.wait_for(state="detached")    # alike no more: no marks
+    # S3 the same: alike again
+    frame.locator("#sinks tbody tr").nth(2).click()
+    frame.locator("#inspector select[aria-label='Spur pipe size']").select_option("2")
+    page.wait_for_function("document.querySelector('#src').value.includes('D_h! = [4.026; 2.067; 2.067;')")
+    frame.locator("#canvas g.twin").first.wait_for()
+    assert marks() == 2
+    mark = state()["cells"]["1,2"]["m"]
+    # with All alike, a spur length goes to both
+    frame.locator("#inspector button:has-text('All 2 alike')").click()
+    field = frame.locator("#inspector label:has-text('Spur length') input")
+    field.fill("15")
+    field.press("Enter")
+    page.wait_for_function("document.querySelector('#src').value.includes(\"L! = [20; 15; 15;\")")
+    assert state()["cells"]["1,4"]["m"] == mark                          # a change to the whole group keeps its mark
+    # another mark, picked from those offered
+    frame.locator("#inspector .mark-roll").click()
+    frame.locator("#inspector .mark-pick").nth(2).click()
+    page.wait_for_function(f"!document.querySelector('#src').value.includes('\"m\":{mark}')")
+    chosen = state()["cells"]["1,2"]["m"]
+    assert chosen != mark and state()["cells"]["1,4"]["m"] == chosen
+    # and it stays through a change to both
+    frame.locator("#inspector select[aria-label='Exchanger curve'], #inspector label:has-text('Exchanger curve') input").first.evaluate(
+        "e => { if (e.tagName === 'SELECT') { e.value = '1'; } else { e.value = '3'; } e.dispatchEvent(new Event('change')); }")
+    page.wait_for_function("document.querySelector('#src').value.includes('exchangers! = [1; 3; 3]')")
+    assert state()["cells"]["1,2"]["m"] == chosen and state()["cells"]["1,4"]["m"] == chosen

@@ -58,6 +58,7 @@
 
   // ---- saving -----------------------------------------------------------------------------
   function commit(before) {
+    P.keepMarks(state);   // the marks of sinks alike, kept where the groups stand as they did
     if (before !== JSON.stringify(state)) {
       past.push(before);
       if (past.length > 200) past.shift();
@@ -111,6 +112,7 @@
     const behind = typeof m.writes === 'number' && m.writes < posted;
     if ('state' in m && !writeTimer && !drag && !behind) {
       const next = P.normalize(m.state);
+      P.keepMarks(next);
       if (JSON.stringify(next) !== JSON.stringify(state)) {
         if (heard) { past.push(JSON.stringify(state)); future = []; }
         state = next;
@@ -200,7 +202,7 @@
     const banner = $('#copyBanner');
     banner.hidden = !(tool === 'copy' && state.cells[copyFrom]);
     if (!banner.hidden) {
-      $('#copyText').textContent = `Copying ${sinkName(copyFrom)}'s settings (${describe(state.cells[copyFrom])}): every sink you click takes them.`;
+      $('#copyText').textContent = `Copying ${sinkName(copyFrom)}'s settings (${describe(state.cells[copyFrom], copyFrom)}): every sink you click takes them.`;
     }
     if (state.ret === 'separate') document.body.dataset.two = ''; else delete document.body.dataset.two;
     showSets();
@@ -252,7 +254,7 @@
     if (ev.button !== 0) return;
     if (tool === 'copy') {
       const k = cellAt(ev), from = state.cells[copyFrom], to = state.cells[k];
-      if (from && to && to.t === 'sink' && k !== copyFrom) edit(() => P.copySink(from, to));
+      if (from && to && to.t === 'sink' && k !== copyFrom) edit(() => { P.copySink(from, to); P.copySpur(state, net, copyFrom, k); });
       return;
     }
     if (tool === 'measure') {
@@ -548,20 +550,30 @@
   const sinkName = (k) => (state.cells[k] && state.cells[k].name) || 'S' + ((net.sinks.findIndex((s) => s.key === k) + 1) || '?');
 
   // A sink's settings in words, by the sheet's names where it gives them.
-  function describe(pad) {
+  function describe(pad, k) {
     const names = P.curveNames(inputs), name = (list, n, none) => (n === 0 && none ? none : (list && list[n - 1]) || `curve ${n}`);
+    const spur = k && !net.errors.length && P.spurOf(net, 's', k);
     return [`exchanger ${name(names.exchangers, pad.x)}`, `circulator ${name(names.pumps, pad.s, 'none')}`,
-      pad.v ? `valve Cv ${P.fmt(pad.v)}` : 'no valve', ...(pad.k ? [`extra K ${P.fmt(pad.k)}`] : [])].join(', ');
+      pad.v ? `valve Cv ${P.fmt(pad.v)}` : 'no valve', ...(pad.k ? [`extra K ${P.fmt(pad.k)}`] : []),
+      ...(spur ? [`a ${P.fmt(spur.L)} ${state.units.L} spur of ${P.sizeName(state, spur.nps)}${spur.nps ? '' : ` (${P.fmt(spur.D)} ${state.units.D})`}`] : [])].join(', ');
   }
+  // A mark of sinks alike, as a small picture for the panels.
+  const markSvg = (i, size = 18) => {
+    const t = svgTheme(), doc = new DOMParser().parseFromString(`<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 18 18">${P.tourMark(i, 0, 0, t.text, t.paper)}</svg>`, 'image/svg+xml');
+    return document.importNode(doc.documentElement, true);
+  };
+  let markRoll = null;   // {mark, list}: the marks offered for the group whose mark is `mark`
 
   function inspector() {
     const box = $('#inspector');
     if (tool === 'copy' && state.cells[copyFrom]) {
       const from = state.cells[copyFrom];
       box.replaceChildren(
-        el('p', {}, `Click sinks to give them ${sinkName(copyFrom)}'s settings: ${describe(from)}.`),
+        el('p', {}, `Click sinks to give them ${sinkName(copyFrom)}'s settings: ${describe(from, copyFrom)}.`),
         el('div', { class: 'row-btns' },
-          el('button', { onclick: () => edit(() => { for (const t of Object.values(state.cells)) if (t.t === 'sink' && t !== from) P.copySink(from, t); }) }, 'To every sink'),
+          el('button', { onclick: () => edit(() => {
+            for (const [k, t] of Object.entries(state.cells)) if (t.t === 'sink' && t !== from) { P.copySink(from, t); P.copySpur(state, net, copyFrom, k); }
+          }) }, 'To every sink'),
           el('button', { onclick: endCopy }, 'Done (Esc)')));
       return;
     }
@@ -573,7 +585,8 @@
     parts.push(el('div', { class: 'kv' },
       el('span', {}, 'Tile'), el('span', {}, `${sh} at row ${r}, column ${c}${where}`),
       ...(seg && seg.row !== undefined ? [el('span', {}, 'Segment'), el('span', {}, `${prefix}${seg.row + 1}: ${P.fmt(seg.L)} ${state.units.L} long, ${P.sizeName(state, seg.nps)} (${P.fmt(seg.D)} ${state.units.D}), ${fittings(seg.n)}${seg.K ? `, extra K ${P.fmt(seg.K)}` : ''}`)] : [])));
-    if (seg && seg.row !== undefined) {
+    const sinkSpur = t.t === 'sink' && pad && seg && seg.sink === selected;   // a sink's spur: set in its settings below
+    if (seg && seg.row !== undefined && !sinkSpur) {
       // a segment's length as a whole (blank: back to the length of its squares)
       const lengthField = field(`Segment length (${state.units.L})`, Number(seg.L.toPrecision(6)),
         String(seg.tiles.length * state.cell), (v) => {
@@ -584,7 +597,7 @@
           commit(before);
         });
       parts.push(lengthField);
-    } else if (t.t === 'pipe' || t.t === 'sink') {
+    } else if (!sinkSpur && (t.t === 'pipe' || t.t === 'sink')) {
       parts.push(field(`Length (${state.units.L})`, t.L, String(state.cell), (v) => edit(() => { const x = positive(v); if (x) t.L = x; else delete t.L; })));
     }
     if (t.t === 'pipe' && P.shape(t) === 'straight') {
@@ -599,7 +612,7 @@
     if (t.t === 'pipe') {
       parts.push(field('Extra K (a valve, from its datasheet)', t.k, '0', (v) => edit(() => { const x = parseFloat(v); if (isFinite(x) && x > 0) t.k = x; else delete t.k; })));
     }
-    if (seg) {
+    if (seg && !sinkSpur) {
       // the segment's pipe: every pipe tile of it on this layer takes the size
       const tiles = seg.tiles.filter((k) => cells()[k] && cells()[k].t === 'pipe');
       const first = tiles.length ? cells()[tiles[0]] : {};
@@ -618,7 +631,7 @@
       parts.push(field('Name', pad.name, 'S' + ((net.sinks.findIndex((s) => s.key === selected) + 1) || ''), (v) => edit(() => { if (v.trim()) pad.name = v.trim().slice(0, 40); else delete pad.name; }), 'text'));
       // Its settings: exchanger, circulator, valve, extra K. With sinks set up like it, a switch says
       // whether a change goes to this sink alone or to all of them (outlined in orange while it does).
-      const alike = P.twins(state), mine = alike[selected];
+      const alike = P.twins(state, net), mine = alike[selected];
       const same = mine === undefined ? [] : Object.keys(alike).filter((k) => k !== selected && alike[k] === mine);
       const all = applyAll && same.length > 0;
       const each = (fn) => { for (const k of all ? [selected, ...same] : [selected]) fn(state.cells[k], cells()[k]); };
@@ -631,6 +644,32 @@
           sw(true, `All ${same.length + 1} alike`, `A change here goes to this sink and ${same.map(sinkName).join(', ')}`)));
       }
       const names = P.curveNames(inputs);
+      if (sinkSpur) {
+        // Its spur's length and pipe: to this sink on the side shown, or with All alike to each of them,
+        // on both sides. A spur straight off a tee is only its sink's tile, which then holds the size.
+        const layers = all ? (state.ret === 'separate' ? ['s', 'r'] : ['s']) : [front()];
+        const spurEdit = (fn) => {
+          const before = JSON.stringify(state);
+          let ok = true;
+          for (const k of all ? [selected, ...same] : [selected]) for (const L of layers) {
+            const sg = P.spurOf(net, L, k);
+            if (sg && fn(L === 'r' ? state.rcells : state.cells, sg) === false) ok = false;
+          }
+          if (!ok) { state = JSON.parse(before); refresh(); return; }   // not possible on one of them: none changes
+          commit(before);
+        };
+        group.append(field(`Spur length (${state.units.L})`, Number(seg.L.toPrecision(6)), String(seg.tiles.length * state.cell), (v) => {
+          const x = v.trim() === '' ? null : positive(v);
+          if (v.trim() !== '' && !x) { refresh(); return; }
+          spurEdit((cl, sg) => P.setSegmentLength(cl, sg, x, state.cell));
+        }));
+        const own = P.spurSize(cells(), seg), pick = el('select', { 'aria-label': 'Spur pipe size' });
+        sizeOptions(pick, [['net', `The network's: ${P.sizeName(state, state.nps)}`]]);
+        pick.value = own ? (own.nps || 'custom') : 'net';
+        pick.onchange = () => spurEdit((cl, sg) => P.setSpurSize(cl, sg, pick.value === 'custom' ? { d: seg.D } : pick.value === 'net' ? null : { nps: pick.value }));
+        group.append(el('label', { class: 'f stack' }, 'Spur pipe', pick));
+        if (own && own.d) group.append(field(`Spur bore (${state.units.D})`, own.d, String(seg.D), (v) => { const x = positive(v); if (x) spurEdit((cl, sg) => P.setSpurSize(cl, sg, { d: x })); }));
+      }
       group.append(
         curvePick('Exchanger curve', names.exchangers, pad.x, (x) => each((p) => { p.x = x; })),
         curvePick('Circulator', names.pumps, pad.s, (x) => each((p) => { p.s = x; }), true),
@@ -642,13 +681,23 @@
           const x = parseFloat(v);
           each((p, u) => { if (isFinite(x) && x > 0) u.k = x; else delete u.k; });
         })));
-      if (all) group.append(el('p', { class: 'warn-all' }, `Changes go to ${same.length + 1} sinks: this one and ${same.map(sinkName).join(', ')}.`));
+      if (all) group.append(el('p', { class: 'warn-all' }, `Changes go to ${same.length + 1} sinks: this one and ${same.map(sinkName).join(', ')}${sinkSpur && state.ret === 'separate' ? ', their spurs on both sides' : ''}.`));
       parts.push(group);
       parts.push(el('p', { class: 'hint' }, same.length
-        ? `Set up like ${same.map(sinkName).join(', ')} (the mark at their corner).`
+        ? `Set up like ${same.map(sinkName).join(', ')}: the same exchanger, circulator, valve, extra K and spurs (the mark at their corner).`
         : 'Set up like no other sink.'));
+      if (mine !== undefined) {
+        // their mark: another picked from a few free ones, or a new few rolled
+        if (!markRoll || markRoll.mark !== mine) markRoll = { mark: mine, list: P.markChoices(alike, mine) };
+        const pickMark = (m) => edit(() => { for (const k of [selected, ...same]) state.cells[k].m = m; });
+        parts.push(el('div', { class: 'marks' },
+          el('span', { class: 'mark-now', title: 'Their mark' }, markSvg(mine, 24)),
+          el('span', { class: 'hint' }, 'Another:'),
+          ...markRoll.list.map((m) => el('button', { class: 'mark-pick', title: 'Use this mark for them', onclick: () => pickMark(m) }, markSvg(m))),
+          el('button', { class: 'mark-roll', title: 'Offer other marks', onclick: () => { markRoll = { mark: mine, list: P.markChoices(alike, mine) }; inspector(); } }, 'Roll')));
+      }
       parts.push(el('div', { class: 'row-btns' },
-        el('button', { title: 'Then click the sinks that should have this exchanger, circulator, valve and extra K',
+        el('button', { title: 'Then click the sinks that should have this exchanger, circulator, valve, extra K and spurs',
           onclick: () => { copyFrom = selected; tool = 'copy'; refresh(); } }, 'Copy settings to…')));
     }
     parts.push(el('div', { class: 'row-btns' },

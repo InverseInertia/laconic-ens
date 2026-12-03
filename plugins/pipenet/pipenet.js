@@ -172,6 +172,7 @@
           // its circulator, by number (0: none), and its regulating valve's Cv (0 or absent: none)
           tile.s = typeof t.s === 'number' && isFinite(t.s) && t.s >= 0 ? Math.round(t.s) : 1;
           if (typeof t.v === 'number' && isFinite(t.v) && t.v > 0) tile.v = t.v;
+          if (Number.isInteger(t.m) && t.m >= 0 && t.m < TOURS.length) tile.m = t.m;   // its mark, while set up like others
         }
         into[k] = tile;
       }
@@ -288,7 +289,13 @@
           seg.mixed = true;
           warnings.push({ key: k, msg: "This segment has more than one pipe size; its first tile's is used" });
         }
-        if (sh === 'sink') { seg.sink = k; return; }
+        if (sh === 'sink') {
+          seg.sink = k;
+          // a spur with no pipe tile of its own (a sink straight off a tee): the size its sink tile holds
+          const own = !seg.sized && tileSize(state, tile);
+          if (own) { seg.D = own.D; seg.nps = own.nps; }
+          return;
+        }
         if (sh === 'source') { fail(k, 'The pipe runs back into the source'); return; }
         if (sh === 'stub') { fail(k, 'Dead end: this pipe connects on one side only'); return; }
         // an element in a straight pipe: the segment ends here, and the next, carrying it, goes straight on
@@ -451,11 +458,50 @@
 
   // ---- sinks set up alike ----------------------------------------------------------------------
   // A sink's own settings, the ones the plugin can copy from one sink to others: its exchanger (x), its
-  // circulator (s), its regulating valve's Cv (v) and its extra K (k). Its name, place and length are its own.
+  // circulator (s), its regulating valve's Cv (v) and its extra K (k). Its spur's pipe and length, on
+  // both sides, also make it alike or not (spurKey) and are copied with them (copySpur). Its name and
+  // place are its own.
   const SINK_SETTINGS = ['x', 's', 'v', 'k'];
   const settingsOf = (pad) => JSON.stringify(SINK_SETTINGS.map((f) => (pad[f] === undefined ? null : pad[f])));
   function copySink(from, to) {
     for (const f of SINK_SETTINGS) if (from[f] === undefined) delete to[f]; else to[f] = from[f];
+  }
+
+  // The spur of sink `k` on a layer ('s' or 'r'): the segment that ends at it, or null.
+  const spurOf = (net, layer, k) => ((layer === 'r' ? net.r : net.s).segments.find((sg) => sg.sink === k) || null);
+  const spurLayers = (state) => (state.ret === 'separate' ? ['s', 'r'] : ['s']);
+  // A spur's own size, as its tiles hold it: {nps} or {d}, or null for the network's.
+  function spurSize(cells, seg) {
+    for (const k of seg.tiles) { const t = cells[k]; if (t && t.t === 'pipe') return t.nps ? { nps: t.nps } : t.d ? { d: t.d } : null; }
+    const t = seg.sink && cells[seg.sink];
+    return t && t.nps ? { nps: t.nps } : t && t.d ? { d: t.d } : null;
+  }
+  // Give a spur a size: {nps}, {d} or null (the network's), on its pipe tiles and its sink's tile, so a
+  // spur that is only its sink (straight off a tee) takes it too.
+  function setSpurSize(cells, seg, size) {
+    for (const k of seg.tiles) {
+      const t = cells[k];
+      if (!t || (t.t !== 'pipe' && k !== seg.sink)) continue;
+      delete t.nps; delete t.d;
+      if (size && size.nps) t.nps = size.nps; else if (size && size.d) t.d = size.d;
+    }
+  }
+  // A spur's length as its squares give it, with no length of its own.
+  const plainLength = (cells, seg, cell) => seg.tiles.reduce((sum, k) => sum + (cells[k] && shape(cells[k]) === 'cross' && cells[k].L !== undefined ? cells[k].L : cell), 0);
+  // Give sink `to` the spurs of sink `from`, on each side laid out: the same pipe and the same length.
+  function copySpur(state, net, from, to) {
+    for (const L of spurLayers(state)) {
+      const cells = L === 'r' ? state.rcells : state.cells, a = spurOf(net, L, from), b = spurOf(net, L, to);
+      if (!a || !b) continue;
+      setSpurSize(cells, b, spurSize(cells, a));
+      setSegmentLength(cells, b, Math.abs(a.L - plainLength(cells, b, state.cell)) < 1e-9 ? null : a.L, state.cell);
+    }
+  }
+  // What a sink's spurs are, for telling sinks alike: their bores and lengths, each side laid out.
+  function spurKey(state, net, k) {
+    if (!net || net.errors.length) return '';
+    const D0 = bore(state, state.nps, state.D), r = (x) => Number(x.toPrecision(9));
+    return JSON.stringify(spurLayers(state).map((L) => { const sg = spurOf(net, L, k); return sg ? [r(sg.L), r(sg.D === null ? D0 : sg.D)] : null; }));
   }
 
   /* The marks that tell sinks set up alike: tours of a 3 by 3 grid of points, a step to any neighbour
@@ -488,43 +534,76 @@
     return h;
   }
 
-  /* The sinks set up alike: {key: tour index} for each sink whose settings at least one other sink has.
-     Each group's tour is the one most unlike the marks the groups before it took (the fewest steps in
-     common), looking from where its settings' hash points: the same settings, the same mark, and the
-     marks of one network as far apart as they go. */
-  function twins(state) {
+  /* The sinks set up alike: {key: tour index} for each sink whose settings and spurs at least one other
+     sink has. A group keeps the mark its sinks hold (a pad's `m`, kept by keepMarks after each change):
+     the mark most of them hold, larger groups first, so a change to every sink of a group, or a group
+     split or joined, changes as few marks as it can. A group with no mark to keep gets the tour most
+     unlike the marks already taken, looking from where its settings' hash points. */
+  function twins(state, net = network(state)) {
     const groups = new Map();
     for (const [k, t] of Object.entries(state.cells)) {
       if (t.t !== 'sink') continue;
-      const key = settingsOf(t);
+      const key = settingsOf(t) + spurKey(state, net, k);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(k);
     }
+    const list = [...groups.entries()].filter(([, ks]) => ks.length > 1).map(([key, ks]) => ({ key, ks: ks.sort() }))
+      .sort((a, b) => b.ks.length - a.ks.length || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     const out = {}, taken = new Set();
-    for (const key of [...groups.keys()].sort()) {
-      const ks = groups.get(key);
-      if (ks.length < 2) continue;
-      const start = hash(key) % TOURS.length;
-      let best = -1, far = -1;
-      for (let j = 0; j < TOURS.length; j++) {
-        const i = (start + j) % TOURS.length;
-        if (taken.has(i)) continue;
-        let d = Infinity;
-        for (const t of taken) d = Math.min(d, unlike(TOURS[i], TOURS[t]));
-        if (d > far) { far = d; best = i; }
-        if (!taken.size) break;
-      }
-      taken.add(best);
-      for (const k of ks) out[k] = best;
+    for (const g of list) {
+      const votes = new Map();
+      for (const k of g.ks) { const m = state.cells[k].m; if (m !== undefined && !taken.has(m)) votes.set(m, (votes.get(m) || 0) + 1); }
+      let best = null;
+      for (const [m, v] of votes) if (best === null || v > votes.get(best) || (v === votes.get(best) && m < best)) best = m;
+      if (best !== null) { g.mark = best; taken.add(best); }
     }
+    for (const g of list) {
+      if (g.mark !== undefined) continue;
+      g.mark = freshMark(taken, hash(g.key) % TOURS.length);
+      taken.add(g.mark);
+    }
+    for (const g of list) for (const k of g.ks) out[k] = g.mark;
     return out;
+  }
+  // The tour most unlike those `taken`, looking from `start` (the first free one when none is taken).
+  function freshMark(taken, start = 0) {
+    let best = -1, far = -1;
+    for (let j = 0; j < TOURS.length; j++) {
+      const i = (start + j) % TOURS.length;
+      if (taken.has(i)) continue;
+      let d = Infinity;
+      for (const t of taken) d = Math.min(d, unlike(TOURS[i], TOURS[t]));
+      if (d > far) { far = d; best = i; }
+      if (!taken.size) break;
+    }
+    return best;
+  }
+  // Write each sink's mark onto its pad (and take it off a sink alike with no other), so the next
+  // change keeps them. Returns the marks, as twins.
+  function keepMarks(state, net = network(state)) {
+    const alike = twins(state, net);
+    for (const [k, t] of Object.entries(state.cells)) {
+      if (t.t !== 'sink') continue;
+      if (alike[k] === undefined) delete t.m; else t.m = alike[k];
+    }
+    return alike;
+  }
+  // `n` marks to choose from for a group whose mark is `own`: free ones, among the most unlike the
+  // other groups' marks, in an order `rand` shuffles (a new roll, a new set).
+  function markChoices(alike, own, n = 8, rand = Math.random) {
+    const taken = new Set(Object.values(alike).filter((m) => m !== own));
+    const free = TOURS.map((_, i) => i).filter((i) => i !== own && !taken.has(i));
+    const score = (i) => { let d = Infinity; for (const t of taken) d = Math.min(d, unlike(TOURS[i], TOURS[t])); return d; };
+    const pool = free.map((i) => [i, score(i)]).sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, Math.max(n * 6, 48)).map(([i]) => i);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    return pool.slice(0, n);
   }
 
   /* The key to the marks: [{mark, text, sinks}] for each group of sinks set up alike, what its sinks
      share (as the drawing's checkboxes show: exchanger, circulator, valve), and their names. Empty when
      nothing shared is shown, or no sinks are alike. */
   function sinkKey(state, net, inputs) {
-    const show = state.show || blank().show, names = curveNames(inputs), alike = twins(state), out = new Map();
+    const show = state.show || blank().show, names = curveNames(inputs), alike = twins(state, net), out = new Map();
     if (!show.hx && !show.pump && !show.valve) return [];
     for (const sink of net.sinks) {
       const m = alike[sink.key];
@@ -577,7 +656,7 @@
     }
     const front = !net.same && opts.layer === 'r' ? 'r' : 's';
     const h = CELL / 2, pw = 7;
-    const alike = twins(state);
+    const alike = twins(state, net);
 
     // One layer's tiles, in its colour; `selected` only on the layer in front. The layer behind is a
     // `ghost`: thin dashed centre lines and no pads, so it reads as a reference, not as pipe. A pipe on
@@ -751,7 +830,7 @@
       }
       // Sinks set up alike share their exchanger, circulator and valve: those lines go in the key, by
       // their mark, rather than in each sink's balloon.
-      const alike = twins(state), shared = (sink) => [
+      const shared = (sink) => [
         ...(show.hx ? [{ text: `hx ${curveName(names.exchangers, sink.x)}` }] : []),
         ...(show.pump ? [{ text: `pump ${curveName(names.pumps, sink.s)}` }] : []),
         ...(show.valve ? [{ text: sink.v ? `valve Cv ${fmt(sink.v)}` : 'no valve' }] : [])];
@@ -1153,7 +1232,7 @@
   ];
 
   const api = { N, E, S, W, DIRS, OPP, NAMES, CELL, FITTINGS, METHODS, key, at, bits, step, rotate, shape,
-    blank, normalize, backdrop, side, SINK_SETTINGS, copySink, twins, sinkKey, TOURS, tourMark, syncPads, network, onLayer, copySupply, analyze, outputs, placed, flatten, fmt, bounds, draw,
+    blank, normalize, backdrop, side, SINK_SETTINGS, copySink, copySpur, spurOf, spurSize, setSpurSize, twins, keepMarks, markChoices, sinkKey, TOURS, tourMark, syncPads, network, onLayer, copySupply, analyze, outputs, placed, flatten, fmt, bounds, draw,
     connect, erase, place, segmentAt, setSegmentLength, PALETTE, example, RETURN_NAME, PIPE_SIZES, SCHEDULES, DP_UNITS, Q_UNITS, SOLVERS, PAPERS, printSheet, bore, sizeName, layout, curveNames, curveName };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PipeNet = api;
