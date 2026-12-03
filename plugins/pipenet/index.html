@@ -102,6 +102,10 @@
   .sink-settings.all { outline: 2px solid var(--err); outline-offset: 4px; }
   .sink-settings.all input, .sink-settings.all select { border-color: var(--err); }
   .warn-all { color: var(--err); font-size: 12px; margin: 6px 0 0; }
+  .marks { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0 8px; }
+  .marks .mark-now { display: inline-flex; padding: 2px; border: 1px solid var(--rule); border-radius: 4px; margin-right: 4px; }
+  .marks .mark-pick { padding: 2px; line-height: 0; }
+  .marks .mark-roll { padding: 2px 8px; }
   body[data-space] #canvas { cursor: grab; }
   body[data-panning] #canvas { cursor: grabbing; }
   input[type=range] { width: 100%; accent-color: var(--ink); padding: 0; border: 0; }

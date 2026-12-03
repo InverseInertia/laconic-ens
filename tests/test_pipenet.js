@@ -402,6 +402,53 @@ eq([P.fmt(1234.5, 'Pa'), P.fmt(0.000012), P.fmt(null), P.fmt(0)], ['1230 Pa', '1
   const marks = Object.values(P.twins(many));
   eq(new Set(marks).size, 20, '20 groups, 20 marks');
 }
+// --- spurs, sinks alike by their spurs, and marks that stay -----------------------------------------
+{
+  // a trunk with two sinks straight off tees (spurs of their sink tile only) and one at its end
+  const mk = () => P.normalize(net([row(0, 0, 6), col(2, 0, 1), col(4, 0, 1)], '0,0', ['1,2', '1,4', '0,6']));
+  const st = mk(), nt = P.network(st);
+  eq(nt.errors, [], 'a network');
+  const sp = P.spurOf(nt, 's', '1,2');
+  eq(sp.tiles, ['1,2'], 'a spur straight off a tee is only its sink');
+  P.setSpurSize(st.cells, sp, { nps: '2' });
+  eq([st.cells['1,2'].nps, P.spurOf(P.network(st), 's', '1,2').D], ['2', 2.067], "its sink's tile takes the size, and the spur has it");
+  eq(P.outputs(st, P.network(st))['D_h!'].includes('2.067'), true, 'and it reaches the sheet');
+  eq(P.spurSize(st.cells, sp), { nps: '2' }, 'read back as its own size');
+  // alike: the two off the tees (same settings, spurs of one 10 ft square of 4") until one spur's pipe changes
+  const fresh = mk(), tw = P.twins(fresh);
+  eq([tw['1,2'] !== undefined, tw['1,2'] === tw['1,4'], tw['0,6']], [true, true, undefined], 'sinks alike by settings and spurs; the end sink\'s spur is longer');
+  P.setSpurSize(fresh.cells, P.spurOf(P.network(fresh), 's', '1,4'), { nps: '3' });
+  eq(Object.keys(P.twins(fresh)).length, 0, 'a spur of another pipe tells them apart');
+  // copying a sink's settings copies its spurs: the pipe and the length, on both sides
+  const two = mk(); two.ret = 'separate'; P.copySupply(two);
+  let n2 = P.network(two);
+  P.setSpurSize(two.cells, P.spurOf(n2, 's', '1,2'), { nps: '2' }); P.setSpurSize(two.rcells, P.spurOf(n2, 'r', '1,2'), { nps: '3' });
+  P.setSegmentLength(two.rcells, P.spurOf(n2, 'r', '1,2'), 25, two.cell);
+  n2 = P.network(two);
+  P.copySink(two.cells['1,2'], two.cells['1,4']); P.copySpur(two, n2, '1,2', '1,4');
+  n2 = P.network(two);
+  const look = (L, k) => { const g = P.spurOf(n2, L, k); return [g.L, g.D]; };
+  eq([look('s', '1,4'), look('r', '1,4')], [look('s', '1,2'), look('r', '1,2')], 'the same spurs on both sides after a copy');
+  eq(P.twins(two, n2)['1,4'], P.twins(two, n2)['1,2'], 'and so alike');
+
+  // marks that stay: kept on the pads, a group keeps its own through a change to all of it
+  const three = P.normalize(net([row(0, 0, 10), col(2, 0, 1), col(4, 0, 1), col(6, 0, 1), col(8, 0, 1)], '0,0', ['1,2', '1,4', '1,6', '1,8', '0,10']));
+  for (const k of ['1,6', '1,8']) three.cells[k].x = 2;
+  const first = P.keepMarks(three), A = first['1,2'], B = first['1,6'];
+  eq([A !== undefined, B !== undefined, A !== B, three.cells['1,2'].m, three.cells['0,10'].m], [true, true, true, A, undefined], 'two groups, their marks kept on their pads');
+  for (const k of ['1,2', '1,4']) three.cells[k].x = 7;   // every sink of the first group: another exchanger
+  const after = P.keepMarks(three);
+  eq([after['1,2'], after['1,4'], after['1,6']], [A, A, B], 'a group changed as a whole keeps its mark, and the other its own');
+  three.cells['1,8'].x = 9;   // 1,8 leaves the second group: nobody else is alike with 1,6
+  const split = P.keepMarks(three);
+  eq([split['1,6'], split['1,8'], three.cells['1,6'].m, split['1,2']], [undefined, undefined, undefined, A], 'a group of one is no group: its mark goes, the others stay');
+  // marks to choose from: free ones; one chosen is kept
+  const offer = P.markChoices(split, A, 8, () => 0.5);
+  eq([offer.length, new Set(offer).size, offer.includes(A)], [8, 8, false], 'eight marks offered, none taken');
+  for (const k of ['1,2', '1,4']) three.cells[k].m = offer[3];
+  eq(P.keepMarks(three)['1,2'], offer[3], 'a mark chosen stays');
+  eq(P.normalize(JSON.parse(JSON.stringify(three))).cells['1,2'].m, offer[3], 'and is kept in the state');
+}
 // --- printing ------------------------------------------------------------------------------------
 {
   const s = P.blank(); s.cells = P.example(); P.syncPads(s, 's');
@@ -470,8 +517,11 @@ eq([P.fmt(1234.5, 'Pa'), P.fmt(0.000012), P.fmt(null), P.fmt(0)], ['1230 Pa', '1
     'a chevron on each straight pipe, out from the source on the supply and back towards it on the return');
   eq((svg.match(/class="flow"/g) || []).length, 6, 'on the straight pipes only: three a side, not the element tiles or the pads');
   eq(P.draw(t, nt, { layer: 's', bounds, inputs: [] }).includes('stroke-dasharray="6 4"'), true, 'without it, the far side is the dashed ghost');
-  eq(P.draw(t, nt, { layer: 's', bounds, inputs: [] }).includes('class="flow"'), false, 'and no chevrons');
+  const plain = P.draw(t, nt, { layer: 's', bounds, inputs: [] });
+  eq([(plain.match(/class="flow"/g) || []).length, plain.includes('class="flow" d="M 81.8 30.2 L 86.2 28 L 81.8 25.8"')], [3, true],
+    'the chevrons without it too, on the side in front only (not its dashed ghost), in the middle of the pipe');
   const same = P.normalize(net([row(0, 0, 5)], '0,0', ['0,5']));
+  eq((P.draw(same, P.network(same), { layer: 's', bounds }).match(/class="flow"/g) || []).length, 4, 'and on a return the same as the supply');
   eq(P.draw(same, P.network(same), { layer: 's', overlay: true, bounds }).includes('y1="35"'), false,
     'a return the same as the supply is not nudged');
 }
