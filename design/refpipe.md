@@ -23,7 +23,7 @@ the water loop (that is `pipenet`), DXF/DWG import.
 | `Underground PVC` above some labels | A free-text **note** line on a run, printed above its label. Not a sizing input. |
 | Labels on angled leaders with an arrowhead on the pipe | Every label has a leader. Placement reuses pipenet's `layout()`. |
 | Crowding in the dense areas | Automatic placement with overlap avoidance is required, with manual pins. |
-| Whole feet | Lengths are computed exactly and rounded for the label only (rounding rule is an open question). |
+| Whole feet | Lengths are computed exactly and **rounded up** to the next whole foot for the label only (a 10.1 ft run is labelled `ft:11'`). The sheet and the sizing use the exact length. |
 | Red vs blue | Colour only, chosen for contrast against the plan. One configurable line colour; the CAD operator recolours after import. |
 
 ## Vocabulary
@@ -83,13 +83,14 @@ survives replacing the reference with a revision at the same scale.
   "ref": {"name": "E-401.pdf", "hash": "…", "page": 1, "box": [w_pt, h_pt],
           "cal": {"ftPerIn": 8, "origin": [x_pt, y_pt]}},
   "defaults": {"refrigerant": "R448A", "SST": {"v": 20, "u": "degF"}, "SCT": …, "SC": …, "SH": …,
+               "basis": {"SST": "dew", "SCT": "dew"},
                "budget": {"liq": {"v": 1, "u": "delta_degF"}, "suc": {"v": 2, "u": "delta_degF"}},
-               "vmin": {"horiz": {"v": …, "u": "ft/min"}, "riser": {…}}},
+               "vmin": {"liq": {"v": …, "u": "ft/min"}, "suc": {…}, "liqRiser": null, "sucRiser": null}},
   "units":  {"U1": {"name": "CU-1", "node": "n1", "over": {"SST": …}}},
-  "evaps":  {"E1": {"tag": "MT-1A", "node": "n7", "Q": {"v": 12400, "u": "BTU/h"}, "extra": {…}}},
+  "evaps":  {"E1": {"tag": "MT-1A", "node": "n7", "Q": {"v": 12400, "u": "BTU/h"}}},
   "nodes":  {"n1": {"x": 102.4, "y": 55.0, "z": 0}, "n7": {…}},
   "runs":   {"r3": {"a": "n1", "b": "n4", "pts": [[110.0, 55.0]], "note": "Underground PVC",
-                    "lock": {"liq": null, "suc": "1-1/8"}, "extra": {"liq": 0, "suc": 0},
+                    "lock": {"liq": null, "suc": "1-1/8"},
                     "label": {"pin": [dx, dy]}}},
   "unplaced": [{"tag": "LT-3", "Q": …}],
   "view": {…}, "show": {…}, "style": {"color": "#d00", "text": 2.5}
@@ -124,8 +125,9 @@ show (an offset in a chase), and a run with an override is marked in the plugin 
 **Fittings, counted from the geometry**: each polyline vertex is an elbow, 45° or 90° by its angle
 (bins: < 22.5° none, < 67.5° a 45, else a 90). A riser adds the two elbows at its ends. At a tee, the pair of
 runs closest to straight is the run-through, the third is the branch; a run counts the tee it leaves through
-in the direction of liquid flow (pipenet's rule). Valves and specialties at an evaporator (solenoid, TXV
-inlet, EPR, ball valves) are an extra equivalent length per line on its spur, set in the evaporator panel.
+in the direction of liquid flow (pipenet's rule). Valve and specialty losses (solenoid, TXV, EPR, ball
+valves) are left out for now; when they come, they are an extra equivalent length per line on a run, with a
+column of `N_fit!` or a line of their own, and nothing else in the design changes.
 
 ## Loads input
 
@@ -144,11 +146,25 @@ Markdown pipe tables and CSV, and finds a header row. On top of it the plugin ad
 | Errors | Rows with no tag or no number are listed under Check, not silently dropped. |
 
 **Evaporator panel**: tag, load, unit (read from topology once connected; a pasted unit column only checks
-it), extra equivalent length per line, optional per-evaporator SST override (EPR/case-specific), note.
+it), optional per-evaporator SST override (case-specific), note.
 "Copy settings to…" carries over from pipenet.
 
-**Unit panel**: name, refrigerant, SST (dew), SCT, subcooling, superheat, budgets, minimum velocities; each
+**Unit panel**: name, refrigerant, SST, SCT, subcooling, superheat, budgets, minimum velocities; each
 blank to take the drawing's default.
+
+**Drawing settings** (the defaults every unit takes), besides the ones above:
+
+| Setting | Choices | Default |
+|---|---|---|
+| SST basis | dew, mid-point, bubble | dew |
+| SCT basis | dew, mid-point, bubble | dew |
+| ΔT budget, liquid and suction | a temperature difference, in °F or K | Flexware to set |
+| Minimum velocity, liquid and suction | a velocity, in ft/min or m/s | Flexware to set |
+| Minimum velocity in risers, liquid and suction | blank = the line's value | blank |
+
+The "minimum flow rate" is a minimum **velocity**. A run's mass flow is fixed by the loads it serves, so a
+minimum mass flow could only pass or fail a run, never choose its size; the velocity is the flow rate that
+depends on the size, and is how the oil-return limit is usually stated.
 
 ## Sizing (in the sheet)
 
@@ -161,13 +177,14 @@ blank to take the drawing's default.
 | `L_crit!` | runs | developed length of the longest unit-to-evaporator path through the run |
 | `dz!` | runs | rise in the direction of suction flow (toward the unit); 0 for plan runs |
 | `N_fit!` | runs × 4 | 90° elbows, 45° elbows, tee run-throughs, tee branches |
-| `Le_x_l!`, `Le_x_s!` | runs | extra equivalent length, liquid and suction |
 | `lock_l!`, `lock_s!` | runs | locked size index into the tube ladder, 0 for none |
 | `Q!` | evaporators | load |
 | `circ!` | evaporators | circuit (unit) index |
 | `ref!`, `SST!`, `SCT!`, `SC!`, `SH!` | circuits | refrigerant index and conditions |
+| `sst_basis!`, `sct_basis!` | circuits | 1 dew, 2 mid-point, 3 bubble |
 | `ΔT_l!`, `ΔT_s!` | circuits | budgets |
-| `v_h!`, `v_r!` | circuits | minimum suction velocity, horizontal and riser |
+| `vmin_l!`, `vmin_s!` | circuits | minimum velocity, liquid and suction |
+| `vmin_lr!`, `vmin_sr!` | circuits | the same in risers (the line's value when left blank in the plugin) |
 
 Refrigerant by index, because sheet strings exist only inside `props(…)`: a data section defines each
 refrigerant's property functions with its fluid name written in, and `!pluginvar refrigerants: R448A, R454C`
@@ -178,8 +195,8 @@ one more block of lines into that section.
 
 | Quantity | Definition |
 |---|---|
-| P_evap | dew pressure at SST |
-| P_cond | dew pressure at SCT |
+| P_evap | the pressure at which the SST basis temperature equals SST |
+| P_cond | the pressure at which the SCT basis temperature equals SCT |
 | h_in | liquid at P_cond, T_bubble(P_cond) − SC |
 | h_out | vapour at P_evap, SST + SH |
 | ṁ per evaporator | Q / (h_out − h_in) |
@@ -187,6 +204,13 @@ one more block of lines into that section.
 | ρ, μ suction | at P_evap, SST + SH |
 | dT/dP liquid | slope of the bubble line at P_cond |
 | dT/dP suction | slope of the dew line at P_evap |
+
+**Basis.** Dew and bubble are a direct `props` call (quality 1 or 0 at the temperature). Mid-point, the mean
+of the bubble and dew temperatures at the pressure, has no direct call: start from the dew pressure at SST,
+read the glide G there, take the dew pressure at SST + G/2, and report the remaining error (a small fraction of
+a degree, since the glide changes slowly with pressure). The ΔT conversions below always use the dew line for
+suction and the bubble line for liquid, whatever the basis: that is the physics of the line, not a rating
+convention.
 
 Pressure drops become saturation-temperature drops through the slopes, not by calling CoolProp per run and
 size: a few hundred runs × 14 sizes × 2 lines would be thousands of mixture flashes per evaluation. Linear is
@@ -200,7 +224,7 @@ Dew for suction and bubble for liquid matters here: R448A glides about 6.3 K and
 
 For each line, the run flow is `A * ṁ`, and for every run r and ladder size k:
 
-- equivalent length `L_eq[r,k] = L![r] + N_fit![r,:] · Le_fit[:,k] + Le_x![r]`
+- equivalent length `L_eq[r,k] = L![r] + N_fit![r,:] · Le_fit[:,k]`
 - Darcy–Weisbach with the Niazkhar friction factor and drawn-copper roughness
 - liquid risers (liquid flowing up, `dz! < 0`) add the static head ρ g |Δz| to the liquid drop
 - `ΔT[r,k] = ΔP[r,k] · dT/dP`, velocity `v[r,k] = ṁ / (ρ A_k)`
@@ -214,17 +238,20 @@ Share of the budget: run r may take `ΔT_budget · L![r] / L_crit![r]`. Every ru
 iteration. The price is that a short run full of fittings is sized generously; a size lock handles the
 exceptions.
 
-| Run | Size |
-|---|---|
-| Locked | the lock |
-| Liquid, any | smallest size whose ΔT fits its share (`k_b`) |
-| Suction, plan or downflow | `k_b`; flagged if its velocity is under the horizontal minimum |
-| Suction riser, upflow | `min(k_b, k_v)`, where `k_v` is the largest size meeting the riser minimum velocity. When `k_v < k_b` the riser is sized for oil return and the excess drop is reported against the path. |
-| No size fits | the largest size, flagged "no size" |
+The two limits pull opposite ways. The budget sets the smallest size allowed, `k_b` (the smallest whose ΔT
+fits the run's share); the minimum velocity sets the largest, `k_v` (the largest whose velocity is at or
+above the line's minimum, the riser minimum on risers). Both apply to both lines.
 
-The "smallest size passing" is computed without a loop: for a check that only gets easier as the tube grows,
-the index is 1 + the number of ladder sizes that fail it (a row sum of a runs × sizes 0/1 matrix). Same trick,
-reversed, for `k_v`.
+| Case | Size |
+|---|---|
+| Locked | the lock; flagged if it breaks either limit |
+| `k_b ≤ k_v` | `k_b`, the smallest size meeting both |
+| `k_b > k_v`, suction riser with upflow | `k_v`: oil return wins, and the extra drop is reported against the path |
+| `k_b > k_v`, any other run | `k_b`: the budget wins, and the run is flagged as under the minimum velocity |
+| No size meets the budget | the largest size, flagged "no size" |
+
+Neither index needs a loop. For a check that only gets easier as the tube grows, the index is 1 + the number
+of ladder sizes that fail it (a row sum of a runs × sizes 0/1 matrix); `k_v` is the same count, reversed.
 
 ### Results sent back (`!pluginvar`)
 
@@ -233,9 +260,10 @@ reversed, for `k_v`.
 | `k_l`, `k_s` | run | chosen ladder index |
 | `ΔT_run_l`, `ΔT_run_s`, `v_l`, `v_s` | run | at the chosen size |
 | `ΔT_path_l`, `ΔT_path_s` | evaporator | `transpose(A) * ΔT_run`, against the budget |
-| `flag` | run | bits: under minimum velocity, riser sized for oil, no size fits, locked over budget |
+| `flag` | run | bits: under minimum velocity, riser sized for oil return, no size fits, lock breaks a limit |
 | `m_evap` | evaporator | mass flow |
 | `OD`, `sizes:` | ladder | ODs, and the size names for labels |
+| `basis_err` | circuit | the mid-point basis's remaining error, 0 for dew and bubble |
 
 The plugin never holds its own size table: it formats labels from what the sheet sends.
 
@@ -261,6 +289,8 @@ Format, unchanged from current drawings:
 [Vertical] ft:10' (½"- ⅞") "Vertical" on risers
 ```
 
+The length is the run's exact length rounded up to the next whole foot.
+
 Liquid size first, suction second, as stacked fractions; whole numbers with fractions (`1⅛`) as in the
 sample. Each label has a leader ending in an arrowhead on its run; the anchor is the midpoint of the run's
 longest straight piece, or the riser point.
@@ -272,19 +302,55 @@ A pinned label is excluded from the solve and acts as an obstacle.
 
 ## Reference import
 
-**SVG**: loaded directly as the background, as pipenet does today.
+Both formats are proven to work inside the plugin sandbox as it is today (spike below), with no change to
+LENS. The user picks the file with a file input or drops it on the drawing, as pipenet's **Place image…**
+does; nothing is fetched.
 
-**PDF**: rendered in the plugin by pdf.js, shipped in the plugin's files (each under the 2 MB file limit). The
-rendered page is kept with `lens:keep`; the state holds the name, hash, page number and page box. Page size
-and the PDF's own coordinates are what the overlay registers to.
+**SVG**: read as text. Shown as the background through a `data:` URL (allowed by `img-src data:`), and
+parsed with `DOMParser`, which gives the `viewBox` (the page) and the paths and text for later snapping.
 
-**Calibration**: two picks and a known distance (pipenet's Scale), or a typed scale (`1/8" = 1'-0"`), which is
-exact and preferred for production.
+**PDF**: read with pdf.js, shipped in the plugin's files. The page's size and coordinates come from pdf.js
+(the overlay registers to them), the page is rendered to a canvas for the background, and the rendered page
+is kept with `lens:keep`; the state holds the file's name, hash, page number and page box, and asks for the
+picture again with `lens:recall`, so a different computer names the missing file and **Replace…** puts it
+back, as pipenet does. pdf.js also gives the page's vector paths (`getOperatorList`) and its text with
+positions (`getTextContent`), for snapping later.
 
-Spike needed before committing to pdf.js: the frame's CSP (`default-src 'none'`, `script-src 'self'`) may
-refuse pdf.js's worker. pdf.js can run without a worker on the main thread; if that is too slow for E-size
-sheets, the fallback is rendering in the LENS page and handing the plugin the image, which is a host change.
+**Calibration**: a typed scale (`1/8" = 1'-0"`), exact and preferred for production, or two picks and a known
+distance (pipenet's Scale).
 
+### How pdf.js has to be packaged
+
+The frame is `sandbox="allow-scripts"` with no `allow-same-origin`, so it has an opaque origin, and plugin
+files are served under `default-src 'none'; script-src 'self' 'unsafe-inline'; img-src 'self' data:;
+font-src 'self'`, as `.js` only (no `.mjs`), at most 2 MB each. That rules out pdf.js as published:
+
+| Obstacle | Consequence | Answer |
+|---|---|---|
+| pdf.js 4+ ships only ES modules; module scripts are fetched with CORS, and the opaque origin gets no `Access-Control-Allow-Origin` | `import` of `pdf.min.mjs` is refused | Vendor it **wrapped as classic scripts**: the final `export{…}` becomes `globalThis.pdfjsLib = {…}`, and `import.meta.url` (syntax a classic script can't hold) becomes `self.location.href` |
+| No worker can be started from the opaque origin, and the fallback's `import()` of the worker is refused the same way | pdf.js would fail to start | Load the wrapped worker file as a plain `<script>` first: it sets `globalThis.pdfjsWorker`, which pdf.js uses directly, running its "fake worker" on the main thread |
+| `font-src 'self'` refuses the fonts pdf.js builds | Text would not draw | `disableFontFace: true`: pdf.js draws glyphs as paths |
+| No `wasm-unsafe-eval` | JBIG2 and JPEG 2000 images (scanned sheets) may not decode | Accepted: plotted CAD sheets are vector. Check a scanned sheet before relying on one |
+
+`pdf.min.js` (about 475 kB) and `pdf.worker.min.js` (about 1.27 MB) both fit the 2 MB limit. The wrapping is a
+small script in the repository that takes a pdfjs-dist release and writes the two files, so updating pdf.js
+(which matters for security; pass `isEvalSupported: false` as well) is rerunning it. A test checks the two
+files are wrapped and carry the version the script recorded.
+
+The alternative, having LENS serve plugin files with `Access-Control-Allow-Origin: *` so the published
+modules load as they are, is a host change with no clear gain over wrapping.
+
+### Spike result (2026-12-10)
+
+A throwaway page under the exact sandbox and CSP above, in Chromium, with pdf.js 6.5.438 wrapped as described:
+
+| Input | Result |
+|---|---|
+| `FCT_Elizabethtown-R3.pdf` | Loaded in 13 ms; page 2592 × 1728 pt (36 × 24 in, ARCH D), no rotation; rendered at 150 dpi (5400 × 3600 px) in 250 ms on the main thread; 6907 drawing operations including 647 paths; 917 text items with positions (`"Vertical ft:10' ("` at 1914, 677 pt), so the existing labels are readable as data. Kept PNG about 1 MB. |
+| A small SVG | Shown through a `data:` URL at its own size; `viewBox`, paths and text read with `DOMParser`. |
+| pdf.js unwrapped, as published | Refused: CORS on the module script from the opaque origin. |
+
+Still to try: a full architectural sheet (hatching, many layers, raster logos) for render time and kept size.
 ## Overlay export
 
 | Format | How | Registration |
@@ -296,8 +362,8 @@ Contents: runs (one stroke per run; the two lines are one route on the plans), r
 labels as real text, grouped by kind (`runs`, `risers`, `leaders`, `labels`) as SVG groups. One line colour,
 set in the plugin. No background, no unit or evaporator symbols unless ticked.
 
-Spike needed: confirm that Chromium's print of the SVG (shown as an `<img>`) keeps vectors and text as text
-in the PDF, and what AutoCAD's PDFIMPORT makes of the stacked fractions.
+Still to check: that Chromium's print of the SVG (shown as an `<img>`) keeps vectors and text as text in the
+PDF, and what AutoCAD's PDFIMPORT makes of the stacked fractions.
 
 ## Checks (plugin's Check panel)
 
@@ -310,20 +376,23 @@ runs with no size, locks that break a budget. Each item selects its run or evapo
 
 | Phase | Scope |
 |---|---|
-| 0 | Spikes: pdf.js in the sandbox; PDF overlay through `lens:print` into PDFIMPORT. Transcribe ACR tube and fitting tables with citations. Validate CoolProp R448A/R454C against manufacturer data. |
+| 0 | Done: SVG and PDF import in the sandbox. To do: a full architectural sheet through import; the PDF overlay through `lens:print` into PDFIMPORT; transcribe the ACR tube and fitting tables with citations; validate CoolProp R448A/R454C against manufacturer data. |
 | 1 | Graph model and analysis, Run/Riser/Unit/Evaporator tools with ortho, polar, snaps and typed input; loads panel with paste; the sheet's state points, hydraulics and selection; labels with `layout()`; SVG/PDF overlay. |
 | 2 | Measure tool, grips, length overrides, size locks, Copy settings, per-evaporator SST, the full Check list. |
+| later | Valve and specialty losses. |
 | 3 | Snapping to the reference's vectors (pdf.js operator list), a minimal DXF export of runs and labels if the drafters want editable layers. |
+
+## Decided
+
+- Label lengths round up to the next whole foot.
+- Dew point is the default basis for SST and SCT; mid-point and bubble are selectable.
+- A minimum velocity is set for both the liquid and the suction line (with optional riser values).
+- Valve and specialty losses are left out for now.
+- SVG and PDF import are required, and shown to work in the sandbox.
 
 ## Open questions
 
-- **"Minimum flow rate"**: read here as a minimum suction velocity, separately for horizontal runs and
-  upflow risers. Is that the intent, or a minimum mass flow / capacity per size (ASHRAE's oil-entrainment
-  tables are by capacity)? Does it apply to the liquid line?
-- **Budget values** and whether one budget per line per circuit is enough, or the liquid budget is really a
-  subcooling margin.
-- **SST/SCT convention** for the blends: dew point assumed for both.
-- **Label rounding**: round up to the next whole foot, or to the nearest?
+- **Budget values** and the minimum velocities: Flexware's numbers, to replace the placeholders.
+- **Conflict rule**: oil return wins in upflow suction risers, the budget everywhere else. Should a liquid
+  riser below its minimum velocity also be resized down?
 - **Refrigerant per unit or per drawing**: the design allows per unit.
-- **Evaporator specialties**: should solenoid, TXV and EPR losses count against the budgets, and from which
-  data?
