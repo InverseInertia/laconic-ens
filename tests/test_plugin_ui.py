@@ -110,8 +110,8 @@ def test_with_downloads_off_a_block_offers_install_and_settings_lists_and_remove
     page.click("#settingsBtn")
     assert not page.is_checked("#autoPlugins")
     page.wait_for_selector("#pluginSettings .plugin-item:has-text('Pipe network') button:has-text('Remove')")
-    page.wait_for_selector("#pluginSettings :text('All the available plugins are installed.')")
-    page.click("#pluginSettings .plugin-item button:has-text('Remove')")
+    page.wait_for_selector("#pluginSettings .plugin-item:has-text('Refrigerant piping') button:has-text('Install')")   # the others offered
+    page.click("#pluginSettings .plugin-item:has-text('Pipe network') button:has-text('Remove')")
     page.wait_for_selector("#pluginSettings :text('No plugins installed.')")
     page.wait_for_selector("#pluginSettings .plugin-item:has-text('Pipe network') button:has-text('Install')")
     page.check("#autoPlugins")
