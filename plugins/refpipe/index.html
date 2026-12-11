@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Refrigerant piping</title>
+<!-- LENS's own fonts, from the server the plugin is served by; the page sends its colours (lens:theme). -->
+<link rel="stylesheet" href="/static/fonts/fonts.css">
+<style>
+  /* LENS blueprint until the page sends its theme: the same variables as LENS's own :root. */
+  :root {
+    --paper: #00386b; --paper-deep: #0b4274; --grid: #0a4d88; --text: #c2deff; --text-soft: #94b2d0;
+    --ink: #348fff; --on-ink: #00386b; --rule: #1f6fc4; --err: #ff8f00; --global: #7ee0c3; --symbol: #00e5ff;
+    --hit: rgba(194, 222, 255, .08); --hl: #348fff; --on-hl: #00386b;
+    --mono: "OCR-A", "IBM Plex Mono", ui-monospace, monospace;
+    --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; margin: 0; }
+  html { scrollbar-color: var(--rule) var(--paper-deep); }
+  body { background: var(--paper); color: var(--text); font: 400 13px/1.4 var(--sans); display: grid;
+         grid-template-columns: 190px minmax(0, 1fr) 360px; grid-template-rows: minmax(0, 1fr); }
+  aside { padding: 10px; overflow: auto; background: var(--paper-deep); border-right: 1px solid var(--rule); }
+  aside.right { border-right: 0; border-left: 1px solid var(--rule); padding: 0; display: flex; flex-direction: column; }
+  h3 { font: 600 12px var(--sans); text-transform: uppercase; letter-spacing: .06em; color: var(--text); margin: 14px 0 6px; }
+  h3:first-child { margin-top: 0; }
+  button { font: 500 13px var(--sans); color: var(--text); background: transparent; border: 1px solid var(--ink);
+           border-radius: 0; padding: 3px 8px; cursor: pointer; }
+  button:hover:not(:disabled), button[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); }
+  button:disabled { opacity: .45; cursor: default; }
+  select { font: 500 13px var(--sans); color: var(--text); background: var(--paper-deep); border: 1px solid var(--ink); border-radius: 0; padding: 2px 4px; cursor: pointer; }
+  input, textarea { font: 400 13px var(--mono); color: var(--text); background: transparent; border: 1px solid var(--rule); border-radius: 0; padding: 2px 4px; }
+  input:focus, textarea:focus { border-color: var(--ink); outline: none; }
+  input::placeholder, textarea::placeholder { color: var(--text-soft); opacity: .7; }
+  input[type=checkbox] { accent-color: var(--ink); width: 15px; height: 15px; margin: 0; }
+  input[type=color] { padding: 0; width: 40px; height: 22px; }
+  :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  kbd { font: 400 11px var(--mono); border: 1px solid var(--rule); padding: 0 3px; }
+  .tools { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  .tools button { text-align: left; display: flex; justify-content: space-between; align-items: center; }
+  .aids { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .row-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0; }
+  label.f { display: grid; grid-template-columns: 1fr 120px; align-items: center; gap: 6px; margin: 4px 0; }
+  label.f input, label.f select { width: 100%; }
+  label.f.stack { grid-template-columns: 1fr; gap: 2px; margin: 6px 0; }
+  .pair { display: grid; grid-template-columns: minmax(0, 1fr) 78px; gap: 4px; }
+  .pair input, .pair select { width: 100%; }
+  label.c { display: flex; align-items: center; gap: 6px; margin: 6px 0; cursor: pointer; }
+  .hint { color: var(--text-soft); font-size: 12px; margin: 6px 0; }
+  .err { color: var(--err); }
+  main { position: relative; overflow: hidden; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+  #view { overflow: auto; position: relative; background: var(--paper); }
+  #stage { position: relative; transform-origin: 0 0; }
+  #stage > * { position: absolute; left: 0; top: 0; }
+  #bg { max-width: none; pointer-events: none; user-select: none; }
+  #page { background: #ffffff; box-shadow: 0 0 0 1px var(--rule), 0 4px 18px rgba(0, 0, 0, .35); }
+  #drawing { touch-action: none; user-select: none; cursor: crosshair; }
+  #drawing svg { display: block; overflow: visible; }
+  #drawing .label { cursor: move; }
+  body[data-tool="select"] #drawing { cursor: default; }
+  body[data-pan] #drawing { cursor: grab; }
+  #cmd { display: flex; gap: 8px; align-items: center; padding: 4px 8px; border-top: 1px solid var(--rule); background: var(--paper-deep); font-size: 12px; }
+  #cmd .prompt { color: var(--text-soft); white-space: nowrap; }
+  #cmd input { flex: 1; min-width: 80px; }
+  #cmd .status { color: var(--text-soft); font-family: var(--mono); white-space: nowrap; }
+  #banners { position: absolute; top: 0; left: 0; right: 0; z-index: 3; pointer-events: none; }
+  #banners > div { padding: 5px 10px; font-weight: 600; box-shadow: 0 2px 6px rgba(0, 0, 0, .35); pointer-events: auto; }
+  .b-wait { background: var(--ink); color: var(--on-ink); }
+  .b-warn { background: var(--err); color: var(--paper); }
+  .tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--rule); }
+  .tabs button { border: 0; border-right: 1px solid var(--rule); flex: 1; padding: 6px 4px; font-size: 12px; }
+  .tabs button .n { display: inline-block; min-width: 16px; padding: 0 3px; margin-left: 3px; background: var(--err); color: var(--paper); font-size: 11px; border-radius: 8px; }
+  .panel { padding: 10px; overflow: auto; flex: 1; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  th, td { border-bottom: 1px solid var(--grid); padding: 2px 4px; text-align: left; white-space: nowrap; }
+  th { color: var(--text-soft); font-weight: 500; position: sticky; top: 0; background: var(--paper-deep); }
+  td.r, th.r { text-align: right; font-family: var(--mono); }
+  tr.pick { cursor: pointer; }
+  tr.pick:hover { background: var(--hit); }
+  tr.sel { background: var(--hit); outline: 1px solid var(--ink); }
+  tr.bad td { color: var(--err); }
+  td input { width: 100%; padding: 1px 3px; }
+  textarea#paste { width: 100%; height: 70px; resize: vertical; }
+  ul.checks { margin: 0; padding-left: 16px; }
+  ul.checks li { margin: 3px 0; cursor: pointer; }
+  ul.checks li.e { color: var(--err); }
+  .sub { color: var(--text-soft); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; margin: 10px 0 3px; }
+  #drop { position: absolute; inset: 0; border: 3px dashed var(--ink); background: rgba(52, 143, 255, .12); z-index: 4; pointer-events: none; }
+  #tip { position: absolute; pointer-events: none; z-index: 5; font: 400 11px var(--mono); background: var(--paper-deep); color: var(--text); border: 1px solid var(--rule); padding: 1px 4px; white-space: nowrap; }
+</style>
+</head>
+<body data-tool="select">
+<aside>
+  <h3>Tools</h3>
+  <div class="tools" id="tools">
+    <button data-tool="select" title="Select, move, and edit (S)">Select <kbd>S</kbd></button>
+    <button data-tool="run" title="Lay a run: click points; finish on a node, a run, or with Enter (L)">Run <kbd>L</kbd></button>
+    <button data-tool="riser" title="A riser at a node or on a run: type its rise (R)">Riser <kbd>R</kbd></button>
+    <button data-tool="unit" title="Place a compressor unit (U)">Unit <kbd>U</kbd></button>
+    <button data-tool="evap" title="Place an evaporator (E)">Evap. <kbd>E</kbd></button>
+    <button data-tool="measure" title="Measure between two points (M)">Measure <kbd>M</kbd></button>
+  </div>
+  <h3>Drafting aids</h3>
+  <div class="aids">
+    <button id="osnap" title="Object snap (F3): nodes, bends, midpoints, intersections, perpendiculars, on runs">Snap</button>
+    <button id="ortho" title="Ortho (F8): 0° and 90° from the drawing angle">Ortho</button>
+    <button id="polar" title="Polar tracking (F10): to the polar angle's multiples">Polar</button>
+  </div>
+  <label class="f"><span>Polar angle</span><select id="polarInc"><option>15</option><option>30</option><option selected>45</option><option>90</option></select></label>
+  <label class="f"><span>Drawing angle</span><input id="baseAngle" value="0" title="Degrees: ortho and polar measure from here (a plan not square to the page)"></label>
+  <h3>View</h3>
+  <div class="row-btns">
+    <button id="zoomOut" title="Zoom out (Ctrl+−)">−</button><button id="zoomIn" title="Zoom in (Ctrl+=)">+</button><button id="zoomFit" title="Fit the page">Fit</button>
+  </div>
+  <label class="c"><input type="checkbox" id="showLabels" checked> Labels</label>
+  <label class="c"><input type="checkbox" id="showIds"> Run numbers</label>
+  <label class="c"><input type="checkbox" id="showFlags" checked> Ring flagged runs</label>
+  <h3>Reference</h3>
+  <div class="row-btns"><button id="refPick">Import PDF / SVG…</button></div>
+  <input type="file" id="refFile" accept=".pdf,.svg,application/pdf,image/svg+xml,image/png,image/jpeg" hidden>
+  <div class="hint" id="refName">No reference: draw on a blank page, or import the plan (or drop it here).</div>
+  <label class="f" id="refPageRow" hidden><span>PDF page</span><select id="refPage"></select></label>
+  <label class="f"><span>Opacity</span><input type="range" id="refOpacity" min="0.1" max="1" step="0.05" value="0.55"></label>
+  <label class="f stack"><span>Scale (ft per inch, or 1/8" = 1'-0")</span><input id="scale" placeholder="1/8&quot; = 1'-0&quot;"></label>
+  <div class="row-btns"><button id="calibrate" title="Pick two points a known distance apart, then type the distance">Scale from two points</button></div>
+  <h3>Export</h3>
+  <div class="row-btns"><button id="saveSvg" title="The overlay as SVG: the page of the reference, the runs and labels only">Save overlay SVG</button></div>
+  <div class="row-btns"><button id="printPdf" title="Print the overlay at the reference's page size: choose Save as PDF">Overlay PDF…</button></div>
+  <div class="hint">The overlay has the reference's page size and origin: attach it in CAD at 0,0, scale 1.</div>
+</aside>
+<main>
+  <div id="view">
+    <div id="banners"></div>
+    <div id="stage"><div id="page"></div><img id="bg" alt="" hidden><div id="drawing"></div></div>
+    <div id="drop" hidden></div>
+    <div id="tip" hidden></div>
+  </div>
+  <div id="cmd"><span class="prompt" id="prompt">Select</span><input id="cmdIn" autocomplete="off" spellcheck="false"><span class="status" id="status"></span></div>
+</main>
+<aside class="right">
+  <div class="tabs" id="tabs">
+    <button data-tab="sel" aria-pressed="true">Selected</button>
+    <button data-tab="loads">Loads</button>
+    <button data-tab="set">Settings</button>
+    <button data-tab="res">Results</button>
+    <button data-tab="check">Check<span class="n" id="nCheck" hidden></span></button>
+  </div>
+  <div class="panel" id="p-sel"></div>
+  <div class="panel" id="p-loads" hidden></div>
+  <div class="panel" id="p-set" hidden></div>
+  <div class="panel" id="p-res" hidden></div>
+  <div class="panel" id="p-check" hidden></div>
+</aside>
+<script src="paste.js"></script>
+<script src="refpipe.js"></script>
+<script src="pdf.worker.min.js"></script>
+<script src="pdf.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

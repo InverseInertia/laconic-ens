@@ -9,6 +9,13 @@ renames **Unreleased** to the tag's heading and starts a new, empty **Unreleased
 
 ## Unreleased
 
+### New
+- **Refrigerant piping plugin** (`!plugin refpipe`): sizes the liquid and suction lines from a compressor unit to its evaporators and labels them in the drawings' format, `ft:30' (1/2"- 1 1/8")`.
+  - Import the plan as a PDF or SVG and draw the runs over it, at any angle. Snap, ortho and polar tracking help, and lengths can be typed (`12'6"`, `@dx,dy`, `@L<angle`). Risers take their rise.
+  - Paste the load schedule from a spreadsheet.
+  - Its sheet sizes every run in ACR copper, for R448A or R454C. Each line stays within a saturation-temperature budget and a minimum velocity, with suction risers kept fast enough for oil return and a flash check on liquid lift.
+  - The labels go out as an SVG or PDF overlay of the plan's page, to attach in CAD at 0,0.
+
 ## [v0.6.1](https://github.com/InverseInertia/laconic-ens/releases/tag/v0.6.1) (2026-12-03)
 
 ### New

@@ -5,6 +5,12 @@
       "title": "Pipe network",
       "version": "1.15.0",
       "description": "Lay out a fluid loop on a grid: one source, any number of sinks, joined by straights, elbows, tees and crossovers in schedule pipe sizes, with the return the same as the supply or laid out on a side of its own. Writes each side's upstream matrix and segment lengths, bores and fitting counts into the sheet, for Crane, Hooper 2-K or Darby 3-K fitting losses, with a circulator, a regulating valve or both on each spur, and draws the sheet's flows and pressure drops on the pipes. Comes with the sheet that solves the loop."
+    },
+    {
+      "name": "refpipe",
+      "title": "Refrigerant piping",
+      "version": "1.0.0",
+      "description": "Size the liquid and suction lines of distributed refrigeration systems (R448A, R454C) and label them for the drawings. Import the plan as a PDF or SVG, lay the runs over it with snaps, ortho, polar tracking and typed lengths, place the units and evaporators, and paste the load schedule. The sheet sizes every run in ACR copper to a saturation-temperature budget and minimum velocities, with oil-return risers and a flash check for liquid lift, and the labels go back out as an SVG or PDF overlay of the same page. Comes with the sheet that sizes the lines."
     }
   ]
 }

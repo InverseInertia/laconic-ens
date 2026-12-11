@@ -226,7 +226,8 @@ For each line, the run flow is `A * ṁ`, and for every run r and ladder size k:
 
 - equivalent length `L_eq[r,k] = L![r] + N_fit![r,:] · Le_fit[:,k]`
 - Darcy–Weisbach with the Niazkhar friction factor and drawn-copper roughness
-- liquid risers (liquid flowing up, `dz! < 0`) add the static head ρ g |Δz| to the liquid drop
+- liquid lift is **not** in the sizing (it forced risers to the largest tube): each evaporator's liquid path
+  loss plus ρ g of its upward liquid risers is checked against its subcooling instead (`ΔT_liq`, `flash`)
 - `ΔT[r,k] = ΔP[r,k] · dT/dP`, velocity `v[r,k] = ṁ / (ρ A_k)`
 
 All element by element, so the sheet's matrix fast path applies.
@@ -274,9 +275,9 @@ check ignores replacements and the calculation around them stays guarded.
 
 | Data | Source to use | Notes |
 |---|---|---|
-| ACR tube ODs and walls | ASTM B280; CDA *Copper Tube Handbook* tables | OD-designated, ¼ to 4⅛. IDs computed from OD and wall. Values not yet transcribed. |
-| Roughness | ASHRAE *Fundamentals*, drawn tubing ≈ 0.0015 mm | Near smooth; the friction factor handles it. |
-| Fitting equivalent lengths | ASHRAE *Refrigeration* handbook, ch. 1, copper fittings, by size | Replaces Crane TP-410 (steel-based L/D). Columns match `N_fit!`. |
+| ACR tube ODs and IDs | CDA *Copper Tube Handbook* (A4015, 2026), Table 13.2.5, ACR drawn temper | OD-designated, ¼ to 4⅛. Transcribed into `OD_t`, `ID_t`. |
+| Roughness | drawn tubing ≈ 0.0015 mm (secondary sources; ASHRAE *Fundamentals* to confirm) | Near smooth; the friction factor handles it. |
+| Fitting equivalent lengths | CDA *Copper Tube Handbook*: Table 13.7.2 (HVACR short-radius elbows, by OD) and Table 13.7.1 (fittings by nominal size, OD − ⅛) | Replaces Crane TP-410. Rows match `N_fit!` (90°, 45°, tee run, tee branch). ¼ and ⅜ OD tee branches take ½ OD's value; 3⅛–4⅛ elbows come from 13.7.1. |
 | R448A, R454C | CoolProp 8.1 predefined mixtures `R448A.mix`, `R454C.mix` (also R449A, R404A, R513A, R454A/B) | Verified present. Validate saturation and transport properties against REFPROP or manufacturer data (Honeywell Solstice N40, Chemours Opteon XL20) before production. R448A liquid viscosity from CoolProp, 0.58 mPa·s at 300 kPa bubble, looks high. |
 | Budgets, minimum velocities | Flexware standard, entered in the plugin | Plugin defaults are placeholders until Flexware sets them. |
 
@@ -376,9 +377,9 @@ runs with no size, locks that break a budget. Each item selects its run or evapo
 
 | Phase | Scope |
 |---|---|
-| 0 | Done: SVG and PDF import in the sandbox. To do: a full architectural sheet through import; the PDF overlay through `lens:print` into PDFIMPORT; transcribe the ACR tube and fitting tables with citations; validate CoolProp R448A/R454C against manufacturer data. |
-| 1 | Graph model and analysis, Run/Riser/Unit/Evaporator tools with ortho, polar, snaps and typed input; loads panel with paste; the sheet's state points, hydraulics and selection; labels with `layout()`; SVG/PDF overlay. |
-| 2 | Measure tool, grips, length overrides, size locks, Copy settings, per-evaporator SST, the full Check list. |
+| 0 | Done: SVG and PDF import in the sandbox; the ACR tube and fitting tables transcribed with citations. To do: a full architectural sheet through import; the PDF overlay through `lens:print` into PDFIMPORT; validate CoolProp R448A/R454C against manufacturer data. |
+| 1 | Built. Graph model and analysis, Run/Riser/Unit/Evaporator tools with ortho, polar, snaps and typed input; loads panel with paste; the sheet's state points, hydraulics and selection; labels with `layout()`; SVG/PDF overlay. |
+| 2 | Built: Measure, grips, length overrides, size locks, the Check list. To do: Copy settings, per-evaporator SST. |
 | later | Valve and specialty losses. |
 | 3 | Snapping to the reference's vectors (pdf.js operator list), a minimal DXF export of runs and labels if the drafters want editable layers. |
 
@@ -389,10 +390,12 @@ runs with no size, locks that break a budget. Each item selects its run or evapo
 - A minimum velocity is set for both the liquid and the suction line (with optional riser values).
 - Valve and specialty losses are left out for now.
 - SVG and PDF import are required, and shown to work in the sandbox.
+- The refrigerant is per drawing (`fluid!`); the other settings can be per unit.
+- Liquid lift is a flash check against subcooling, not a sizing limit.
+- Fitting data from the CDA *Copper Tube Handbook*, not Crane.
 
 ## Open questions
 
 - **Budget values** and the minimum velocities: Flexware's numbers, to replace the placeholders.
 - **Conflict rule**: oil return wins in upflow suction risers, the budget everywhere else. Should a liquid
   riser below its minimum velocity also be resized down?
-- **Refrigerant per unit or per drawing**: the design allows per unit.

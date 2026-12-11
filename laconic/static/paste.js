@@ -7,6 +7,7 @@
  *   parseTable(text)   the table found in the text: {kind, rows} or null
  *   toMatrix(text)     {matrix, rows, cols, kind, notes} | {reject} | null
  *   pasteEdit(text, clip, s, e, {textLine})   the edit for a paste, or null
+ *   cellValue(raw)     one cell: {num, unit}, {empty: true}, or null for text
  *
  * Understood: Excel / Sheets (tab separated, quoted cells), Obsidian and other
  * Markdown pipe tables, comma separated rows, and a single column of numbers.
@@ -186,7 +187,7 @@
     return { from, to: e, insert: out, caret: from + out.length, message: msg };
   }
 
-  const api = { parseTable, toMatrix, pasteEdit };
+  const api = { parseTable, toMatrix, pasteEdit, cellValue };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Paste = api;
 })(typeof window !== 'undefined' ? window : globalThis);

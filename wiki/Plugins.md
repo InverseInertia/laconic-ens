@@ -104,6 +104,74 @@ Crane's K does not change with the flow, which suits fully turbulent flow; Hoope
 
 **Check.** Each side must be a tree from the one source. An open end, a dead end, a loop or a pipe running back into the source is pointed out on the drawing and listed under **Check**, and the sheet's lines are left as they were until it is fixed. Tiles not connected to the source are left out, with a note.
 
+## Refrigerant piping (`!plugin refpipe`)
+
+Sizes the liquid and suction lines of distributed refrigeration systems (a compressor unit to its evaporators; no discharge, hot-gas or condenser lines) and labels them for the drawings. You draw the runs over the plan, and the plugin's sheet sizes them and sends the sizes back to the labels. The labels then go out as an overlay of the same page, ready to place over the plan in CAD.
+
+**Its sheet.** The plugin comes with the sheet that sizes the lines (`refpipe.lens`), opened from Help → Examples, Settings → Plugins or the plugin's **Open the original sheet**, and checked against the plugin's own copy as pipenet's is. Its data sections are yours to replace:
+- **Refrigerants**: five property functions per refrigerant, by CoolProp name. It ships with R448A and R454C, CoolProp's predefined blends.
+- **ACR tube and fittings**: the tube sizes and the fittings' equivalent lengths.
+
+**The reference.** **Import PDF / SVG…** (or drop a file on the drawing) puts the plan behind the drawing. A PDF page is rendered in the plugin with pdf.js; an SVG is shown as it is; a PNG or JPEG also works. The drawing's page is the reference's page, so the overlay lines up with it. The sheet keeps only the file's name, page size and the drawing scale. The picture is kept in this browser: on another computer the plugin names the file, and importing it again puts it back. **Scale** takes `1/8" = 1'-0"`, `1:96` or feet per inch. **Scale from two points** takes two points on the plan (the ends of a dimension) and the distance between them.
+
+**Drawing.** No grid: runs go at any angle, with CAD-style aids.
+- **Run** (L): click the points of a run. It ends on a node or on another run (splitting it there, a tee), or with Enter or a double-click. Instead of clicking, type on the command line:
+  - a length along the pointer's direction (`12'6"`, `40.5`, `3.2m`);
+  - `@dx,dy` in ft;
+  - `@L<angle` in degrees anticlockwise from east.
+- **Riser** (R): click a node or a run and type its rise (`10'`, `-12'6"`). A riser is a run between two nodes at the same point and different elevations, drawn as a circle. Lay the next run from its end.
+- **Unit** (U) and **Evap.** (E): place a compressor unit or an evaporator. An evaporator from the **Loads** list keeps its tag and load.
+- **Measure** (M): the distance between two points, at the drawing's scale.
+- **Aids**:
+  - **Snap** (F3): nodes, bends, midpoints, intersections, perpendiculars and the nearest point on a run.
+  - **Ortho** (F8): right angles from the **Drawing angle**.
+  - **Polar** (F10): tracking at the **Polar angle**'s multiples.
+- **Select** (S): click a run, a node, a unit, an evaporator or a label to edit it in **Selected**; drag a node, a bend or a label to move it (a moved label stays pinned until **Unpin label**).
+  - Del deletes; Ctrl+Z and Ctrl+Y undo and redo.
+  - Ctrl + the wheel zooms; Space + drag or the middle button pans.
+- **Selected** has:
+  - for a run, its length (blank: as drawn), a note over its label (`Underground PVC`), and a size held for either line;
+  - for a node, its elevation;
+  - for a unit, settings of its own;
+  - for an evaporator, its tag and load.
+
+**Loads.** Paste the load schedule from a spreadsheet, CSV or a Markdown table into **Loads**. Columns are found by their headers (tag, load, and the compressor unit), or with no headers the first text column and the first number column. A load's unit comes from its cell (`12.4 MBH`), a column of units, its header (`Load (MBH)`), or else BTU/h: BTU/h, MBH, W, kW and tons. Loads merge by tag. An evaporator on the drawing takes its new load, and a tag not on it goes to **To place**: pick one and click where it stands.
+
+**Settings.** The refrigerant is the drawing's. **SST basis** and **SCT basis** say what point of a blend's glide the saturation temperatures mean: dew (the default), mid-point or bubble. Every unit takes these settings unless it has its own:
+- SST, SCT, subcooling and superheat;
+- the **liquid** and **suction budgets**: the most saturation temperature the line may lose from the unit to any evaporator;
+- the minimum liquid and suction velocities, and the minimum velocities in risers (blank: as level runs).
+
+**Labels** are the drawings' format, `ft:30' (1/2"- 1 1/8")`: the length rounded up to the foot, then the liquid and suction sizes as stacked fractions; a riser's starts `Vertical`. **Labels and overlay** sets their colour, text height, line weight, fractions stacked or inline, and whether the units and evaporators go on the overlay. Labels are placed as pipenet's balloons are: in one of a set of spots around their run, clear of each other, the equipment and the pipes, on a leader with an arrowhead.
+
+**How it sizes.** Each run is sized from ACR copper tube (¼" to 4⅛" OD, inside diameters from the CDA Copper Tube Handbook, Table 13.2.5), Darcy-Weisbach with the Niazkhar friction factor and a drawn-copper roughness of 0.0015 mm. Its fittings are counted from the drawing:
+- a bend is a 45° or 90° elbow, or two 90s, by its angle;
+- a tee counts as a run or a branch, by the angles of the runs meeting it;
+- each fitting is taken as an equivalent length (CDA tables 13.7.1 and 13.7.2). Valve losses are not counted yet.
+
+Each run gets its share of the budget in proportion to its length over the longest path through it. That keeps every path within the budget, fittings included. The pressure drop is converted to a saturation temperature drop on the dew line (suction) or the bubble line (liquid). A run takes the smallest size within its share that also keeps the minimum velocity. Where no size does both:
+- the budget wins;
+- except on suction risers with the flow going up, where the velocity wins, for oil return (flag 2).
+A held size is kept, and flagged if it breaks a limit.
+
+Liquid lift is not in the sizing. Each evaporator's liquid loss with the head of its risers is checked against its subcooling, and flagged when the liquid flashes before the valve.
+
+| Line | What it is |
+|---|---|
+| `A` | which runs feed which evaporator: one row per run, one column per evaporator |
+| `L!`, `L_crit!` | each run's equivalent length without fittings (a riser its rise), and the longest path through it |
+| `dz!`, `riser!` | each run's rise toward the unit, and 1 for a riser |
+| `N_fit!` | each run's fittings: 90° elbows, 45° elbows, tees passed straight through, tee branches. A run counts the fitting where it starts |
+| `lock_l!`, `lock_s!` | a size held for each run (its number in the tube table), 0 for none |
+| `rc!`, `circ!` | each run's and each evaporator's unit |
+| `Q!` | each evaporator's load |
+| `SST!` … `v_sr!` | each unit's settings |
+| `fluid!`, `sst_basis!`, `sct_basis!` | the refrigerant by number, and the bases (1 dew, 2 mid-point, 3 bubble) |
+
+The sheet sends back each run's sizes (`k_l`, `k_s`), drops and velocities and flags; each evaporator's mass flow, path losses and flash check; and the tube table. **Results** lists them, and **Check** lists the drawing's errors and the flags (click one to select it).
+
+**Out.** **Save overlay SVG** downloads the overlay; **Overlay PDF…** prints it at the reference's page size (Save as PDF in the print dialog). It is in points, the page of the reference: attach it in CAD at 0,0 and scale 1. Its runs, risers, leaders, labels and equipment are in groups of their own, in the drawing's colour, for the CAD operator to restyle.
+
 ## Writing a plugin
 
 A plugin is a folder named for it (lower-case letters, digits, `-` and `_`) holding `manifest.json` and the files it lists:

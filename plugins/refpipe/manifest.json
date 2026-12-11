@@ -1,0 +1,17 @@
+{
+  "name": "refpipe",
+  "title": "Refrigerant piping",
+  "version": "1.0.0",
+  "description": "Size the liquid and suction lines of distributed refrigeration systems (R448A, R454C) and label them for the drawings. Import the plan as a PDF or SVG, lay the runs over it with snaps, ortho, polar tracking and typed lengths, place the units and evaporators, and paste the load schedule. The sheet sizes every run in ACR copper to a saturation-temperature budget and minimum velocities, with oil-return risers and a flash check for liquid lift, and the labels go back out as an SVG or PDF overlay of the same page. Comes with the sheet that sizes the lines.",
+  "entry": "index.html",
+  "files": [
+    "index.html",
+    "app.js",
+    "refpipe.js",
+    "paste.js",
+    "pdf.min.js",
+    "pdf.worker.min.js",
+    "refpipe.lens"
+  ],
+  "template": "refpipe.lens"
+}

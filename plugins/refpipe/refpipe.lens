@@ -1,0 +1,245 @@
+## Refrigerant piping
+# The liquid and suction lines of distributed water-cooled systems, sized from the evaporators' loads. The
+# `!plugin refpipe` block below holds the drawing: open it (Open, under its row) to lay out the runs over the
+# plan, enter the loads and the settings, and export the labelled overlay. The sheet sizes every run.
+# This is the plugin's own sheet. The plugin warns when a line of it is changed or missing; open the
+# original again from the plugin (Check → Open the original sheet) or from the examples.
+
+# The property, tube and sizing lines down to the Sizing section still run, but their results are hidden
+# (!hide ... !show). Delete the !hide line to see them.
+!hide
+## Refrigerants
+# Each refrigerant is five property functions with its CoolProp name written in (text exists in a sheet only
+# inside props), and a number. The drawing's refrigerant is fluid!, by that number, as the plugin picks it from
+# the names on the !pluginvar refrigerants: line.
+# The refrigerants not in use are asked at a state that is vapour for any of them (every entry of a pick is
+# worked out, and another blend's liquid state may be two-phase for this one, which CoolProp refuses).
+P_(P, k, i) = where(heaviside(k - i) * heaviside(i - k), P, 1 'bar)
+T_(T, k, i) = where(heaviside(k - i) * heaviside(i - k), T, 300 'K)
+# ---- Refrigerants: paste your own over the lines from here to the next ---- line ----------------------------
+# CoolProp's predefined blends (CoolProp 6.6 and up). Check its saturation pressures against the
+# manufacturer's pressure-temperature chart before relying on a new one.
+Psat_R448A(T, Q) = props("P", "T", T, "Q", Q, "R448A.mix")
+Tsat_R448A(P, Q) = props("T", "P", P, "Q", Q, "R448A.mix")
+h_R448A(P, T) = props("H", "P", P, "T", T, "R448A.mix")
+ρ_R448A(P, T) = props("D", "P", P, "T", T, "R448A.mix")
+μ_R448A(P, T) = props("V", "P", P, "T", T, "R448A.mix")
+Psat_R454C(T, Q) = props("P", "T", T, "Q", Q, "R454C.mix")
+Tsat_R454C(P, Q) = props("T", "P", P, "Q", Q, "R454C.mix")
+h_R454C(P, T) = props("H", "P", P, "T", T, "R454C.mix")
+ρ_R454C(P, T) = props("D", "P", P, "T", T, "R454C.mix")
+μ_R454C(P, T) = props("V", "P", P, "T", T, "R454C.mix")
+R448A = 1
+R454C = 2
+!pluginvar refrigerants: R448A, R454C
+# Refrigerant k's properties: one entry per refrigerant above, in the order of their numbers; the properties
+# at a pressure and temperature through P_ and T_ (above) with the refrigerant's own number.
+Psat(T, Q, k) = pick([Psat_R448A(T, Q), Psat_R454C(T, Q)], 1, k)
+Tsat(P, Q, k) = pick([Tsat_R448A(P, Q), Tsat_R454C(P, Q)], 1, k)
+h_r(P, T, k) = pick([h_R448A(P_(P, k, 1), T_(T, k, 1)), h_R454C(P_(P, k, 2), T_(T, k, 2))], 1, k)
+ρ_r(P, T, k) = pick([ρ_R448A(P_(P, k, 1), T_(T, k, 1)), ρ_R454C(P_(P, k, 2), T_(T, k, 2))], 1, k)
+μ_r(P, T, k) = pick([μ_R448A(P_(P, k, 1), T_(T, k, 1)), μ_R454C(P_(P, k, 2), T_(T, k, 2))], 1, k)
+# ---- end of the refrigerants -------------------------------------------------------------------------------
+
+## Saturation basis
+# A blend boils over a range (its glide), so a saturation temperature names a pressure only with its basis:
+# 1 dew point, 2 mid-point (the mean of the bubble and dew temperatures at the pressure), 3 bubble point. The
+# plugin's Settings choose it for the SST and the SCT (sst_basis!, sct_basis!); dew point is the default.
+# The mid-point pressure is found in one step from the glide at the dew pressure; basis_err is what is left.
+glide(T, k) = T - Tsat(Psat(T, 1, k), 0, k)
+P_mid(T, k) = Psat(T + glide(T, k) / 2, 1, k)
+P_at(T, b, k) = pick([Psat(T, 1, k), P_mid(T, k), Psat(T, 0, k)], 1, b)
+T_mid(P, k) = (Tsat(P, 1, k) + Tsat(P, 0, k)) / 2
+
+## ACR tube and fittings
+# ---- Tube: paste your own over the lines from here to the next ---- line -----------------------------------
+# ACR tube, drawn temper (ASTM B280), from the CDA Copper Tube Handbook (A4015, 2026), Table 13.2.5: outside
+# and inside diameters, smallest first. The plugin labels a size by its outside diameter.
+OD_t = [0.250; 0.375; 0.500; 0.625; 0.750; 0.875; 1.125; 1.375; 1.625; 2.125; 2.625; 3.125; 3.625; 4.125] * 'in
+ID_t = [0.200; 0.315; 0.430; 0.545; 0.666; 0.785; 1.025; 1.265; 1.505; 1.985; 2.465; 2.945; 3.425; 3.905] * 'in
+# Absolute roughness of drawn copper tube, the value commonly given for drawn tubing. At these sizes the
+# friction factor is close to a smooth tube's either way.
+ε_t = 0.0015 'mm
+# Fittings as equivalent lengths of tube, ft: one row per kind, in N_fit!'s order (90° elbow, 45° elbow, tee
+# with the flow straight through, tee with the flow through its branch), one column per size above.
+#   90° elbow: Table 13.7.2, HVACR short-radius elbows by OD, ¼ to 2⅝; 3⅛ to 4⅛ from Table 13.7.1 (standard
+#              90° ell, nominal 3, 3½, 4)
+#   45° elbow: half the short-radius 90° (Table 13.7.2, note: two 45° elbows equal one short-radius 90°), ¼ to
+#              2⅝; 3⅛ to 4⅛ from Table 13.7.1
+#   tee run, tee branch: Table 13.7.1 (soldered fittings, by nominal size, OD − ⅛), its "-" taken as 0. It starts
+#              at nominal ⅜ (½ OD): ¼ and ⅜ OD take the ½ OD branch value, 1.5 ft
+# Table 13.7.1's lengths are for water (Hazen-Williams, C = 150) and rounded to the nearest half foot.
+Le_t = [0.7, 0.9, 1.2, 1.5, 1.6, 1.8, 2.4, 3.2, 3.8, 5.2, 6.5, 9, 9, 12.5; 0.35, 0.45, 0.6, 0.75, 0.8, 0.9, 1.2, 1.6, 1.9, 2.6, 3.25, 3.5, 3.5, 5; 0, 0, 0, 0, 0, 0, 0, 0.5, 0.5, 0.5, 0.5, 1, 1, 1; 1.5, 1.5, 1.5, 2, 2, 3, 4.5, 5.5, 7, 9, 12, 15, 14, 21] * 'ft
+# ---- end of the tube ---------------------------------------------------------------------------------------
+# The sizes by number, 1 to the last, as a row
+k_t = zeros(1, rows(ID_t))
+!loop i = 1 .. rows(ID_t)
+  elem(k_t, 1, i) = i
+K_t = rows(ID_t)
+
+## Pressure drop
+# Darcy-Weisbach for a mass flow m in a tube of bore D, from the Niazkhar approximation of the Colebrook
+# friction factor (turbulent) or 64/Re (laminar, below Re 2300). Its three iterates are
+# a = -2 log10(ε/3.7D + 4.5547/Re^0.8784), b = -2 log10(ε/3.7D + 2.15 a/Re) and c the same from b,
+# and f_D = (a - (b - a)^2 / (c - 2 b + a))^-2.
+nz_next(ε_D, Re, a) = -2 * log10(ε_D / 3.7 + 2.15 * a / Re)
+nz_f(a, b, c) = (a - (b - a)^2 / (c - 2 * b + a))^(-2)
+nz_ab(ε_D, Re, a, b) = nz_f(a, b, nz_next(ε_D, Re, b))
+nz_a(ε_D, Re, a) = nz_ab(ε_D, Re, a, nz_next(ε_D, Re, a))
+f_D_Niazkhar(ε_D, Re) = nz_a(ε_D, Re, -2 * log10(ε_D / 3.7 + 4.5547 / Re^0.8784))
+f_D(ε_D, Re) = where(heaviside(Re - 2300), f_D_Niazkhar(ε_D, maximum(Re, 2300)), 64 / maximum(Re, 1))
+Re_m(m, D, μ) = 4 * m / (pi * D * μ)
+ΔP_DW(m, D, ρ, μ, L) = f_D(ε_t / D, Re_m(m, D, μ)) * L / D * 8 * m^2 / (pi^2 * ρ * D^4)
+vel(m, D, ρ) = 4 * m / (pi * ρ * D^2)
+# liquid rising from the unit to an evaporator loses ρ g Δz whatever the tube's size, so it is not part of the
+# sizing: it counts against the subcooling (Checks). Liquid falling is not counted as a gain.
+ΔP_lift(dz, ρ) = maximum(-dz, 0 'ft) * ρ * 'g_0
+# exactly equal whole numbers: 1, else 0
+same(a, b) = heaviside(a - b) * heaviside(b - a)
+
+!show
+## Drawing
+# The plugin writes the lines below from the drawing. A run is the route between two nodes (a unit, an
+# evaporator, a tee, a riser's end); it carries one liquid and one suction line. Runs are numbered in the order
+# of a walk from each unit, evaporators in the order the walk reaches them, units (circuits) in the order they
+# were placed.
+#   A              the upstream matrix: one row per run, one column per evaporator, 1 where the run carries
+#                  that evaporator's refrigerant
+#   L!             each run's length: along the plan, plus its rise (or the length typed for it)
+#   L_crit!        the length of the longest unit-to-evaporator path through each run
+#   dz!            each run's rise toward its unit (the way the suction flows), 0 for a level run
+#   riser!         1 for a riser (a vertical run), else 0
+#   N_fit!         each run's fittings, one column per kind: 90° elbows, 45° elbows, tees passed straight
+#                  through, tees' branches. A run counts the fittings where it starts and along it
+#   lock_l!, lock_s!  a size held for the run's liquid or suction line, by its number in the tube table; 0 none
+#   rc!            each run's unit (circuit), by number
+#   Q!, circ!      each evaporator's load, and its unit by number
+#   SST!, SCT!, SC!, SH!   each unit's saturated suction and condensing temperatures, liquid subcooling and
+#                  suction superheat
+#   ΔT_l!, ΔT_s!   each unit's budget: the most saturation temperature the liquid and the suction line may lose
+#                  from the unit to any of its evaporators
+#   v_l!, v_s!, v_lr!, v_sr!   each unit's minimum velocities: liquid and suction, in level runs and in risers
+#   fluid!         the refrigerant, by its number above
+#   sst_basis!, sct_basis!   the saturation basis of the SST and the SCT: 1 dew, 2 mid-point, 3 bubble
+!plugin refpipe
+  A = [1, 1, 1; 1, 0, 0; 0, 1, 1; 0, 1, 1; 0, 1, 0; 0, 0, 1]
+  L! = [30; 18.5; 30; 10; 12.5; 22] * 'ft
+  L_crit! = [92; 48.5; 92; 92; 82.5; 92] * 'ft
+  dz! = [0; 0; 0; 10; 0; 0] * 'ft
+  riser! = [0; 0; 0; 1; 0; 0]
+  N_fit! = [0, 0, 0, 0; 0, 0, 0, 1; 1, 0, 0, 1; 1, 0, 0, 0; 0, 0, 0, 1; 0, 0, 0, 1]
+  lock_l! = [0; 0; 0; 0; 0; 0]
+  lock_s! = [0; 0; 0; 0; 0; 0]
+  rc! = [1; 1; 1; 1; 1; 1]
+  Q! = [12400; 8000; 15500] * 'BTU / 'hour
+  circ! = [1; 1; 1]
+  SST! = [20 'degF]
+  SCT! = [95 'degF]
+  SC! = [5] * 'delta_degF
+  SH! = [10] * 'delta_degF
+  ΔT_l! = [1] * 'delta_degF
+  ΔT_s! = [2] * 'delta_degF
+  v_l! = [0] * 'ft / 'min
+  v_s! = [500] * 'ft / 'min
+  v_lr! = [0] * 'ft / 'min
+  v_sr! = [1000] * 'ft / 'min
+  fluid! = 1
+  sst_basis! = 1
+  sct_basis! = 1
+  #@ state {"v":1,"fluid":1,"basis":{"sst":1,"sct":1},"d":{"SST":{"v":20,"u":"degF"},"SCT":{"v":95,"u":"degF"},"SC":{"v":5,"u":"delta_degF"},"SH":{"v":10,"u":"delta_degF"},"dTl":{"v":1,"u":"delta_degF"},"dTs":{"v":2,"u":"delta_degF"},"vl":{"v":0,"u":"ft/min"},"vs":{"v":500,"u":"ft/min"},"vlr":null,"vsr":{"v":1000,"u":"ft/min"}},"page":{"w":2592,"h":1728,"scale":8,"name":null,"key":null,"kind":null},"style":{"color":"#d40000","text":6,"lw":1.2,"frac":"stack","symbols":false},"show":{"sizes":true,"flags":true,"ids":false},"nodes":{"n1":{"x":600,"y":700,"z":0},"n2":{"x":870,"y":700,"z":0},"n3":{"x":870,"y":866.5,"z":0},"n4":{"x":1005,"y":565,"z":0},"n5":{"x":1005,"y":565,"z":-10},"n7":{"x":1005,"y":452.5,"z":-10},"n8":{"x":1203,"y":565,"z":-10}},"runs":{"r9":{"a":"n1","b":"n2","pts":[]},"r10":{"a":"n2","b":"n3","pts":[]},"r11":{"a":"n2","b":"n4","pts":[[870,565]]},"r6":{"a":"n4","b":"n5","pts":[]},"r12":{"a":"n5","b":"n7","pts":[]},"r13":{"a":"n5","b":"n8","pts":[]}},"units":{"u14":{"name":"CU-1","node":"n1","o":{}}},"evaps":{"e15":{"tag":"MT-1","node":"n3","Q":{"v":12400,"u":"BTU/h"}},"e16":{"tag":"MT-2","node":"n7","Q":{"v":8000,"u":"BTU/h"}},"e17":{"tag":"MT-3","node":"n8","Q":{"v":15500,"u":"BTU/h"}}},"unplaced":[],"seq":18}
+
+## Sizing
+!short
+# The state of each unit's refrigerant: the evaporating pressure, the condensing pressure, the liquid at the
+# expansion valve (subcooled from the bubble point) and the vapour leaving the evaporator (superheated from the
+# dew point). Properties per unit; the liquid line runs at the liquid's, the suction line at the vapour's.
+P_e! = .P_at(SST!, sst_basis!, fluid!) -> 'psi
+P_c! = .P_at(SCT!, sct_basis!, fluid!) -> 'psi
+T_liq! = .Tsat(P_c!, 0, fluid!) - SC! -> 'degF
+T_suc! = .Tsat(P_e!, 1, fluid!) + SH! -> 'degF
+Δh! = .h_r(P_e!, T_suc!, fluid!) - .h_r(P_c!, T_liq!, fluid!) -> 'BTU / 'lbm
+ρ_l! = .ρ_r(P_c!, T_liq!, fluid!) -> 'lbm / 'ft^3
+μ_l! = .μ_r(P_c!, T_liq!, fluid!)
+ρ_s! = .ρ_r(P_e!, T_suc!, fluid!) -> 'lbm / 'ft^3
+μ_s! = .μ_r(P_e!, T_suc!, fluid!)
+# The slope of the bubble line at the condensing pressure (liquid) and of the dew line at the evaporating
+# pressure (suction): a pressure drop of a few psi is a saturation temperature drop in proportion.
+dTdP_l! = (.Tsat(1.01 * P_c!, 0, fluid!) - .Tsat(0.99 * P_c!, 0, fluid!)) ./ (0.02 * P_c!) -> 'delta_degF / 'psi
+dTdP_s! = (.Tsat(1.01 * P_e!, 1, fluid!) - .Tsat(0.99 * P_e!, 1, fluid!)) ./ (0.02 * P_e!) -> 'delta_degF / 'psi
+# How far a mid-point basis is off (0 for dew and bubble)
+basis_err = maximum(abs(.T_mid(P_e!, fluid!) - SST!) * same(sst_basis!, 2), abs(.T_mid(P_c!, fluid!) - SCT!) * same(sct_basis!, 2)) -> 'delta_degF
+
+# Each evaporator's mass flow, and each run's
+m_e = Q! ./ pick(Δh!, circ!, 1) -> 'lbm / 'hour
+m_r = A * m_e -> 'lbm / 'hour
+
+# Every run in every size: rows are runs, columns sizes
+one_K = ones(1, K_t)
+one_R = ones(rows(L!), 1)
+D_m = one_R * transpose(ID_t)
+L_eq = L! * one_K + N_fit! * Le_t -> 'ft
+M_m = m_r * one_K
+ΔP_l = .ΔP_DW(M_m, D_m, pick(ρ_l!, rc!, 1) * one_K, pick(μ_l!, rc!, 1) * one_K, L_eq)
+ΔP_s = .ΔP_DW(M_m, D_m, pick(ρ_s!, rc!, 1) * one_K, pick(μ_s!, rc!, 1) * one_K, L_eq)
+ΔTl_m = ΔP_l .* (pick(dTdP_l!, rc!, 1) * one_K) -> 'delta_degF
+ΔTs_m = ΔP_s .* (pick(dTdP_s!, rc!, 1) * one_K) -> 'delta_degF
+vl_m = .vel(M_m, D_m, pick(ρ_l!, rc!, 1) * one_K) -> 'ft / 'min
+vs_m = .vel(M_m, D_m, pick(ρ_s!, rc!, 1) * one_K) -> 'ft / 'min
+
+# Each run's share of its unit's budget, in proportion to its length over the longest path through it: the
+# shares along any path from a unit to an evaporator add up to no more than the budget, fittings included.
+share_l = pick(ΔT_l!, rc!, 1) .* L! ./ L_crit! -> 'delta_degF
+share_s = pick(ΔT_s!, rc!, 1) .* L! ./ L_crit! -> 'delta_degF
+# The minimum velocity each run must keep: its unit's for a level run, or for a riser
+vmin_l = where(riser!, pick(v_lr!, rc!, 1), pick(v_l!, rc!, 1)) -> 'ft / 'min
+vmin_s = where(riser!, pick(v_sr!, rc!, 1), pick(v_s!, rc!, 1)) -> 'ft / 'min
+# k_b: the smallest size whose drop fits the share (1 + the sizes that do not; K_t + 1 when none does).
+# k_v: the largest size that keeps the minimum velocity (the sizes that do; 0 when none does).
+kb_l = 1 + heaviside(ΔTl_m - share_l * one_K) * transpose(one_K)
+kb_s = 1 + heaviside(ΔTs_m - share_s * one_K) * transpose(one_K)
+kv_l = heaviside(vl_m - vmin_l * one_K) * transpose(one_K)
+kv_s = heaviside(vs_m - vmin_s * one_K) * transpose(one_K)
+# Where the two cannot both be met, the budget wins, except in a riser the suction flows up: there the oil
+# has to be carried up, so the velocity wins and the extra drop counts against the path. A size held in the
+# plugin is taken as it is.
+up_s = riser! .* heaviside(dz! - 0.01 'ft)
+oil = up_s .* heaviside(kb_s - kv_s - 0.5)
+k_l = where(lock_l!, lock_l!, minimum(kb_l, K_t))
+k_s = where(lock_s!, lock_s!, where(oil, maximum(kv_s, 1), minimum(kb_s, K_t)))
+
+# At the sizes chosen
+pick_l = .same(k_l * one_K, one_R * k_t)
+pick_s = .same(k_s * one_K, one_R * k_t)
+ΔT_run_l = (ΔTl_m .* pick_l) * transpose(one_K) -> 'delta_degF
+ΔT_run_s = (ΔTs_m .* pick_s) * transpose(one_K) -> 'delta_degF
+v_l = (vl_m .* pick_l) * transpose(one_K) -> 'ft / 'min
+v_s = (vs_m .* pick_s) * transpose(one_K) -> 'ft / 'min
+OD_l = pick(OD_t, k_l, 1) -> 'in
+OD_s = pick(OD_t, k_s, 1) -> 'in
+
+## Checks
+# Each evaporator's path from its unit: the saturation temperature lost along the liquid and the suction line,
+# against the unit's budget
+ΔT_path_l = transpose(A) * ΔT_run_l -> 'delta_degF
+ΔT_path_s = transpose(A) * ΔT_run_s -> 'delta_degF
+over_l = heaviside(ΔT_path_l - pick(ΔT_l!, circ!, 1) - 0.001 'delta_degF)
+over_s = heaviside(ΔT_path_s - pick(ΔT_s!, circ!, 1) - 0.001 'delta_degF)
+# Flash gas: the liquid reaching each evaporator has lost its friction drop and the lift of any liquid riser on
+# the way; if that comes to the subcooling, the liquid starts to flash before the expansion valve.
+ΔT_lift = .ΔP_lift(dz!, pick(ρ_l!, rc!, 1)) .* pick(dTdP_l!, rc!, 1) -> 'delta_degF
+ΔT_liq = ΔT_path_l + transpose(A) * ΔT_lift -> 'delta_degF
+flash = heaviside(ΔT_liq - pick(SC!, circ!, 1))
+# Each run's flags, added: 1 under its minimum velocity, 2 a suction riser sized for oil return, 4 no size
+# meets its share of the budget, 8 a held size that breaks its share or its velocity
+slow_l = heaviside(vmin_l - v_l - 0.01 'ft / 'min)
+slow_s = heaviside(vmin_s - v_s - 0.01 'ft / 'min)
+held_l = minimum(lock_l!, 1) .* minimum(heaviside(ΔT_run_l - share_l - 0.001 'delta_degF) + slow_l, 1)
+held_s = minimum(lock_s!, 1) .* minimum(heaviside(ΔT_run_s - share_s - 0.001 'delta_degF) + slow_s, 1)
+flag_l = slow_l + 4 * heaviside(kb_l - K_t - 0.5) + 8 * held_l
+flag_s = slow_s + 2 * oil + 4 * heaviside(kb_s - K_t - 0.5) + 8 * held_s
+
+# Back to the drawing: the sizes (by number in the tube table, whose outside diameters are OD_t), each run's
+# drop and velocity in each line, each evaporator's paths, flash check and mass flow, the flags, and the
+# basis's error
+OD = OD_t -> 'in
+!pluginvar k_l, k_s, OD, ΔT_run_l, ΔT_run_s, v_l, v_s, ΔT_path_l, ΔT_path_s, over_l, over_s, ΔT_liq, flash, m_e, flag_l, flag_s, basis_err
