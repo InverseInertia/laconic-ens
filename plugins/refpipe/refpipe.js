@@ -85,8 +85,8 @@
         vl: { v: 0, u: 'ft/min' }, vs: { v: 500, u: 'ft/min' }, vlr: null, vsr: { v: 1000, u: 'ft/min' },
       },
       page: { w: 36 * PT, h: 24 * PT, scale: 8, name: null, key: null, kind: null },
-      style: { color: '#d40000', text: 6, lw: 1.2, frac: 'stack', symbols: false },
-      show: { sizes: true, flags: true, ids: false },
+      style: { color: '#d40000', text: 6, sym: 6, lw: 1.2, frac: 'stack', symbols: false },
+      show: { sizes: true, flags: true, ids: false, equip: true },
       nodes: {}, runs: {}, units: {}, evaps: {}, unplaced: [], seq: 1,
     };
   }
@@ -118,6 +118,8 @@
   // ---- geometry ----------------------------------------------------------------------------------
   const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
   const ftPerPt = (state) => state.page.scale / PT;
+  // half the width of a unit's or an evaporator's symbol, in points (style.sym; the text height before it)
+  const symR = (state) => (state.style.sym > 0 ? +state.style.sym : state.style.text);
   const xy = (n) => [n.x, n.y];
 
   // The points of a run from node `from` to its other end: [[x, y], ...].
@@ -537,10 +539,10 @@
       items.push({ id, lb, w: m.w, h: m.h, ax, ay, px: pin ? pin.x : ax + d, py: pin ? pin.y : ay - d - m.h, fixed: !!pin });
     }
     // what labels should keep clear of: the units and evaporators, and the pipes (as boxes along them)
-    const obstacles = [], pipes = [], s = fs * 0.8;
+    const obstacles = [], pipes = [], s = fs * 0.8, sr = state.show.equip === false ? 1 : symR(state);
     for (const n of [...Object.values(state.units), ...Object.values(state.evaps)]) {
       const p = state.nodes[n.node];
-      if (p) obstacles.push({ x: p.x - fs, y: p.y - fs, w: 2 * fs, h: 2 * fs });
+      if (p) obstacles.push({ x: p.x - sr, y: p.y - sr, w: 2 * sr, h: 2 * sr });
     }
     for (const id of Object.keys(state.runs)) {
       if (!state.nodes[state.runs[id].a] || !state.nodes[state.runs[id].b]) continue;
@@ -611,17 +613,18 @@
 
   function symbolsSvg(state, color, fs) {
     const out = [];
+    const r = symR(state);
     for (const u of byAge(state.units)) {
       const p = state.nodes[state.units[u].node];
       if (!p) continue;
-      out.push(`<rect x="${f2(p.x - fs)}" y="${f2(p.y - fs)}" width="${f2(2 * fs)}" height="${f2(2 * fs)}" fill="none" stroke="${esc(color)}" stroke-width="${f2(fs * 0.15)}"/>`,
-        `<text x="${f2(p.x + fs * 1.3)}" y="${f2(p.y - fs * 1.1)}" font-size="${f2(fs)}" font-family="Arial, Helvetica, sans-serif" fill="${esc(color)}">${esc(unitName(state, u))}</text>`);
+      out.push(`<rect x="${f2(p.x - r)}" y="${f2(p.y - r)}" width="${f2(2 * r)}" height="${f2(2 * r)}" fill="none" stroke="${esc(color)}" stroke-width="${f2(r * 0.15)}"/>`,
+        `<text x="${f2(p.x + r * 1.3)}" y="${f2(p.y - r * 1.1)}" font-size="${f2(fs)}" font-family="Arial, Helvetica, sans-serif" fill="${esc(color)}">${esc(unitName(state, u))}</text>`);
     }
     for (const e of byAge(state.evaps)) {
       const p = state.nodes[state.evaps[e].node];
       if (!p) continue;
-      out.push(`<path d="M${f2(p.x - fs)},${f2(p.y)} L${f2(p.x)},${f2(p.y - fs)} L${f2(p.x + fs)},${f2(p.y)} L${f2(p.x)},${f2(p.y + fs)} Z" fill="none" stroke="${esc(color)}" stroke-width="${f2(fs * 0.15)}"/>`,
-        `<text x="${f2(p.x + fs * 1.3)}" y="${f2(p.y + fs * 1.6)}" font-size="${f2(fs)}" font-family="Arial, Helvetica, sans-serif" fill="${esc(color)}">${esc(evapName(state, e))}</text>`);
+      out.push(`<path d="M${f2(p.x - r)},${f2(p.y)} L${f2(p.x)},${f2(p.y - r)} L${f2(p.x + r)},${f2(p.y)} L${f2(p.x)},${f2(p.y + r)} Z" fill="none" stroke="${esc(color)}" stroke-width="${f2(r * 0.15)}"/>`,
+        `<text x="${f2(p.x + r * 1.3)}" y="${f2(p.y + r * 1.1 + fs * 0.75)}" font-size="${f2(fs)}" font-family="Arial, Helvetica, sans-serif" fill="${esc(color)}">${esc(evapName(state, e))}</text>`);
     }
     return out.join('');
   }
@@ -642,6 +645,7 @@
     const halo = (id, c, k) => runsSvg(state, [id], c, lw * k).replace(/<(polyline|circle)/, '<$1 opacity="0.45"');
     if (res && state.show.flags) for (const id of net.order) { const rr = res.runs[id]; if (rr && (rr.fl || rr.fs)) out.push(halo(id, th.err, 5)); }
     if (sel.run && state.runs[sel.run]) out.push(halo(sel.run, th.hi, 6));
+    for (const id of sel.runs || []) if (state.runs[id] && state.nodes[state.runs[id].a] && state.nodes[state.runs[id].b]) out.push(halo(id, th.hi, 4));
     out.push(runsSvg(state, ids.filter((id) => net.runs[id]), color, lw, 'run'));
     if (left.length) out.push(runsSvg(state, left, th.soft, lw, 'run').replace(/stroke-width/g, 'stroke-dasharray="4 3" stroke-width'));
     // the bends of the selected run, as grips
@@ -652,25 +656,31 @@
     const special = new Set([...Object.values(state.units), ...Object.values(state.evaps)].map((x) => x.node));
     for (const [id, n] of Object.entries(state.nodes)) {
       if (special.has(id)) continue;
-      const open = (deg[id] || 0) <= 1, picked = sel.node === id;
+      const open = (deg[id] || 0) <= 1, picked = sel.node === id || (sel.nodes || []).includes(id);
       if ((deg[id] || 0) === 2 && !picked) continue;
       out.push(`<circle class="node" data-node="${esc(id)}" cx="${f2(n.x)}" cy="${f2(n.y)}" r="${open || picked ? 2.6 : 1.8}" fill="${esc(picked ? th.hi : open ? th.err : color)}"/>`);
     }
+    // the symbols' size, or with them hidden (show.equip false) a small cross on a pickable spot
+    const r = symR(state), hide = state.show.equip === false;
+    const mark = (kind, id, p, c) => `<g class="${kind}" data-${kind}="${esc(id)}"><circle cx="${f2(p.x)}" cy="${f2(p.y)}" r="3" fill="transparent"/>`
+      + `<path d="M${f2(p.x - 1.5)},${f2(p.y - 1.5)}L${f2(p.x + 1.5)},${f2(p.y + 1.5)}M${f2(p.x + 1.5)},${f2(p.y - 1.5)}L${f2(p.x - 1.5)},${f2(p.y + 1.5)}" stroke="${esc(c)}" stroke-width="0.6"/></g>`;
     const evapFlag = (e) => res && res.evaps[e] && (res.evaps[e].ol || res.evaps[e].os || res.evaps[e].flash);
     for (const u of byAge(state.units)) {
       const p = state.nodes[state.units[u].node];
       if (!p) continue;
-      const c = sel.unit === u ? th.hi : th.ink;
-      out.push(`<rect class="unit" data-unit="${esc(u)}" x="${f2(p.x - fs)}" y="${f2(p.y - fs)}" width="${f2(2 * fs)}" height="${f2(2 * fs)}" fill="${esc(th.paper)}" stroke="${esc(c)}" stroke-width="1.2"/>`,
-        `<text x="${f2(p.x)}" y="${f2(p.y + fs * 0.35)}" font-size="${f2(fs * 0.9)}" text-anchor="middle" fill="${esc(c)}" pointer-events="none">U</text>`,
-        `<text x="${f2(p.x + fs * 1.3)}" y="${f2(p.y - fs * 1.1)}" font-size="${f2(fs)}" fill="${esc(c)}" pointer-events="none">${esc(unitName(state, u))}</text>`);
+      const c = sel.unit === u || (sel.nodes || []).includes(state.units[u].node) ? th.hi : th.ink;
+      if (hide) { out.push(mark('unit', u, p, c)); continue; }
+      out.push(`<rect class="unit" data-unit="${esc(u)}" x="${f2(p.x - r)}" y="${f2(p.y - r)}" width="${f2(2 * r)}" height="${f2(2 * r)}" fill="${esc(th.paper)}" fill-opacity="0.6" stroke="${esc(c)}" stroke-width="${f2(Math.min(1.2, r * 0.2))}"/>`,
+        r >= 3 ? `<text x="${f2(p.x)}" y="${f2(p.y + r * 0.35)}" font-size="${f2(r * 0.9)}" text-anchor="middle" fill="${esc(c)}" pointer-events="none">U</text>` : '',
+        `<text x="${f2(p.x + r * 1.3)}" y="${f2(p.y - r * 1.1)}" font-size="${f2(fs)}" fill="${esc(c)}" pointer-events="none">${esc(unitName(state, u))}</text>`);
     }
     for (const e of byAge(state.evaps)) {
       const p = state.nodes[state.evaps[e].node];
       if (!p) continue;
-      const c = sel.evap === e ? th.hi : evapFlag(e) ? th.err : th.ink;
-      out.push(`<path class="evap" data-evap="${esc(e)}" d="M${f2(p.x - fs)},${f2(p.y)} L${f2(p.x)},${f2(p.y - fs)} L${f2(p.x + fs)},${f2(p.y)} L${f2(p.x)},${f2(p.y + fs)} Z" fill="${esc(th.paper)}" stroke="${esc(c)}" stroke-width="1.2"/>`,
-        `<text x="${f2(p.x + fs * 1.3)}" y="${f2(p.y + fs * 1.6)}" font-size="${f2(fs)}" fill="${esc(c)}" pointer-events="none">${esc(evapName(state, e))}${state.evaps[e].Q ? ' · ' + esc(fmtLoad(state.evaps[e].Q)) : ''}</text>`);
+      const c = sel.evap === e || (sel.nodes || []).includes(state.evaps[e].node) ? th.hi : evapFlag(e) ? th.err : th.ink;
+      if (hide) { out.push(mark('evap', e, p, c)); continue; }
+      out.push(`<path class="evap" data-evap="${esc(e)}" d="M${f2(p.x - r)},${f2(p.y)} L${f2(p.x)},${f2(p.y - r)} L${f2(p.x + r)},${f2(p.y)} L${f2(p.x)},${f2(p.y + r)} Z" fill="${esc(th.paper)}" fill-opacity="0.6" stroke="${esc(c)}" stroke-width="${f2(Math.min(1.2, r * 0.2))}"/>`,
+        `<text x="${f2(p.x + r * 1.3)}" y="${f2(p.y + r * 1.1 + fs * 0.75)}" font-size="${f2(fs)}" fill="${esc(c)}" pointer-events="none">${esc(evapName(state, e))}${state.evaps[e].Q ? ' · ' + esc(fmtLoad(state.evaps[e].Q)) : ''}</text>`);
     }
     if (opts.labels) {
       out.push(`<g class="labels">${opts.labels.map((it) => leaderSvg(it.lead, color, fs, lw * 0.5)).join('')}`);
@@ -754,22 +764,24 @@
   /* Object snap: the point near `c` (within `tol` page points) the pointer most likely means, or null.
      {pt, kind: 'node'|'end'|'mid'|'int'|'perp'|'near', node?, run?, seg?} in that order of preference
      (a node or a run's bend before a midpoint, before an intersection, before a foot of a perpendicular from
-     `from`, before the nearest point on a run). `extra`: segments of the reference drawing to snap to too
+     `from`, before the nearest point on a run). skipNodes, skipRuns: ids to leave out (what is being moved).
+     `extra`: segments of the reference drawing to snap to too
      ([[x1, y1, x2, y2], ...]). modes: which kinds to try (all by default). */
   function snap(state, c, tol, opts = {}) {
     const modes = opts.modes || { node: true, end: true, mid: true, int: true, perp: true, near: true };
-    const cands = [], segs = [];
+    const cands = [], segs = [], skipN = new Set(opts.skipNodes || []), skipR = new Set(opts.skipRuns || []);
     const add = (pt, kind, extra, rank) => { const d = dist(pt, c); if (d <= tol) cands.push({ pt, kind, d, rank, ...extra }); };
     if (modes.node) {
       // stacked nodes (a riser's two ends) at one point: the one at the elevation being drawn at, else the newest
       for (const id of byAge(state.nodes).reverse()) {
         const n = state.nodes[id];
+        if (skipN.has(id)) continue;
         add([n.x, n.y], 'node', { node: id }, opts.z !== undefined && Math.abs((n.z || 0) - opts.z) < 1e-6 ? -0.5 : 0);
       }
     }
     for (const id of Object.keys(state.runs)) {
       const r = state.runs[id];
-      if (!state.nodes[r.a] || !state.nodes[r.b] || id === opts.skipRun) continue;
+      if (!state.nodes[r.a] || !state.nodes[r.b] || id === opts.skipRun || skipR.has(id)) continue;
       const pts = path(state, id, r.a);
       if (modes.end) r.pts.forEach((p, i) => add(p, 'end', { run: id, bend: i }, 1));
       for (let i = 1; i < pts.length; i++) {
@@ -930,6 +942,51 @@
     n.x = pt[0]; n.y = pt[1];
   }
 
+  // ---- box selection ----------------------------------------------------------------------------
+  /* What a box from (x1, y1) to (x2, y2) selects, as in CAD: a window (crossing false) takes the nodes inside it
+     and the runs wholly inside it; a crossing box also takes the runs it touches. {nodes, runs}: ids. A unit or
+     an evaporator goes with its node. */
+  function boxSelect(state, x1, y1, x2, y2, crossing) {
+    const lo = [Math.min(x1, x2), Math.min(y1, y2)], hi = [Math.max(x1, x2), Math.max(y1, y2)];
+    const inside = (p) => p[0] >= lo[0] && p[0] <= hi[0] && p[1] >= lo[1] && p[1] <= hi[1];
+    const corners = [[lo[0], lo[1]], [hi[0], lo[1]], [hi[0], hi[1]], [lo[0], hi[1]]];
+    const cuts = (p, q) => inside(p) || inside(q) || corners.some((c, i) => intersect(p, q, c, corners[(i + 1) % 4]));
+    const nodes = byAge(state.nodes).filter((id) => inside(xy(state.nodes[id])));
+    const runs = byAge(state.runs).filter((id) => {
+      const r = state.runs[id];
+      if (!state.nodes[r.a] || !state.nodes[r.b]) return false;
+      const pts = path(state, id, r.a);
+      if (pts.every(inside)) return true;
+      if (!crossing) return false;
+      for (let i = 1; i < pts.length; i++) if (cuts(pts[i - 1], pts[i])) return true;
+      return pts.length === 2 && dist(pts[0], pts[1]) < 1e-9 && inside(pts[0]);
+    });
+    return { nodes, runs };
+  }
+  /* Move a selection by (dx, dy) page points: its nodes (with a riser stacked on one), the bends of its runs,
+     and the bends of runs it holds both ends of; a run with one end in it keeps its bends. Pinned labels of
+     the runs that move go with them. */
+  function moveSet(state, sel, dx, dy) {
+    const ids = new Set(sel.nodes);
+    for (const id of sel.nodes) {
+      const n = state.nodes[id];
+      if (n) for (const [o, m] of Object.entries(state.nodes)) if (Math.abs(m.x - n.x) < 1e-6 && Math.abs(m.y - n.y) < 1e-6) ids.add(o);
+    }
+    for (const r of sel.runs) { const run = state.runs[r]; if (run) { ids.add(run.a); ids.add(run.b); } }
+    for (const id of ids) if (state.nodes[id]) { state.nodes[id].x += dx; state.nodes[id].y += dy; }
+    for (const [id, r] of Object.entries(state.runs)) {
+      if (!(sel.runs.includes(id) || (ids.has(r.a) && ids.has(r.b)))) continue;
+      r.pts = r.pts.map((p) => [p[0] + dx, p[1] + dy]);
+      if (r.lbl) r.lbl = { x: r.lbl.x + dx, y: r.lbl.y + dy };
+    }
+  }
+  // Delete a selection: its runs, then its nodes (an evaporator on one goes back to place).
+  function deleteSet(state, sel) {
+    for (const r of sel.runs) delete state.runs[r];
+    for (const n of sel.nodes) if (state.nodes[n]) deleteNode(state, n);
+    prune(state);
+  }
+
   // ---- loads ---------------------------------------------------------------------------------------
   const HEAD = {
     tag: /^(tag|name|case|evap(orator)?|fixture|coil|mark|id|item)\b/i,
@@ -1025,7 +1082,7 @@
   const api = { PT, FITTINGS, BASES, ACR, SETTINGS, UNITS, UNIT_LABEL, LOADS, blank, normalize, byAge, path, planLength, runGeometry, runLength, analyze,
     unitName, evapName, load, setting, outputs, flatten, results, FLAGS, flagText, fraction, sizeText, feet, label, labelText, labelSvg, anchor, layout,
     placeLabels, leaderSvg, overlay, draw, fmt, fmtLoad, parseLength, typedPoint, constrain, nearestOn, snap, track, route, addNode, addRun, splitRun, splitAtBend,
-    deleteNode, deleteRun, prune, mergeAt, addRiser, placeUnit, placeEvap, moveNode, loadUnit, parseLoads, mergeLoads, example, num, ftPerPt };
+    deleteNode, deleteRun, prune, mergeAt, addRiser, placeUnit, placeEvap, moveNode, boxSelect, moveSet, deleteSet, loadUnit, parseLoads, mergeLoads, example, num, ftPerPt, symR };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RefPipe = api;
 })(typeof window !== 'undefined' ? window : globalThis);

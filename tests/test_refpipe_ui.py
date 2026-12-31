@@ -226,3 +226,115 @@ def test_tracking_puts_a_bend_square_to_the_evaporator(page):
     run = next(iter(s["runs"].values()))
     start = s["nodes"][run["a"]]
     assert run["pts"] == [[start["x"], e["y"]]]
+
+
+def _unit_evap_run(page, frame):
+    """A unit at (500, 500), an evaporator at (900, 700) and the run routed between them (its bend at (900, 500))."""
+    to = _screen(frame, {"page": {"w": 2592}})
+    frame.locator("button[data-tool=unit]").click()
+    page.mouse.click(*to(500, 500))
+    frame.locator("button[data-tool=evap]").click()
+    page.mouse.click(*to(900, 700))
+    _wait_state(page, lambda s: len(s["evaps"]) == 1 and len(s["units"]) == 1)
+    frame.locator("button[data-tool=run]").click()
+    page.mouse.click(*to(500, 500))
+    page.mouse.move(*to(900, 700))
+    page.mouse.click(*to(900, 700))
+    s = _wait_state(page, lambda s: len(s["runs"]) == 1)
+    frame.locator("button[data-tool=select]").click()
+    return to, s
+
+
+def test_a_dragged_evaporator_stays_square_to_its_run_unless_shift_is_held(page):
+    show(page, empty_sheet(page))
+    frame = opened(page)
+    to, s = _unit_evap_run(page, frame)
+    bend = next(iter(s["runs"].values()))["pts"][0]
+    e = s["nodes"][next(iter(s["evaps"].values()))["node"]]
+    frame.locator("#ortho").click()                     # ortho on (polar goes off)
+    page.mouse.move(*to(e["x"], e["y"]))
+    page.mouse.down()
+    page.mouse.move(*to(e["x"] + 1.5, e["y"] + 60), steps=4)
+    page.mouse.up()
+    s = _wait_state(page, lambda s: s["nodes"][next(iter(s["evaps"].values()))["node"]]["y"] > e["y"] + 30)
+    moved = s["nodes"][next(iter(s["evaps"].values()))["node"]]
+    assert moved["x"] == bend[0]                         # held under the bend: the run's last leg stays vertical
+    page.keyboard.down("Shift")
+    page.mouse.move(*to(moved["x"], moved["y"]))
+    page.mouse.down()
+    page.mouse.move(*to(moved["x"] + 1.5, moved["y"] + 20), steps=4)
+    page.mouse.up()
+    page.keyboard.up("Shift")
+    s = _wait_state(page, lambda s: s["nodes"][next(iter(s["evaps"].values()))["node"]]["y"] > moved["y"] + 10)
+    assert abs(s["nodes"][next(iter(s["evaps"].values()))["node"]]["x"] - bend[0] - 1.5) < 0.2   # Shift: no snap
+
+
+def test_the_symbols_can_be_made_smaller_and_hidden_on_screen(page):
+    show(page, empty_sheet(page))
+    frame = opened(page)
+    _unit_evap_run(page, frame)
+    big = frame.locator("#drawing path.evap").bounding_box()["width"]
+    frame.locator("#tabs button[data-tab=set]").click()
+    field = frame.locator("#p-set label:has-text('symbols') input")
+    field.fill("3")
+    field.press("Enter")
+    _wait_state(page, lambda s: s["style"]["sym"] == 1.5)
+    assert abs(frame.locator("#drawing path.evap").bounding_box()["width"] - big / 4) < 1
+    frame.locator("#showEquip").uncheck()
+    _wait_state(page, lambda s: s["show"]["equip"] is False)
+    assert frame.locator("#drawing path.evap").count() == 0 and frame.locator("#drawing g.evap").count() == 1
+
+
+def test_a_box_selects_moves_and_deletes_together(page):
+    show(page, empty_sheet(page))
+    frame = opened(page)
+    to, s = _unit_evap_run(page, frame)
+    e = next(iter(s["evaps"].values()))["node"]
+    run = next(iter(s["runs"].keys()))
+    # a crossing box (right to left) over the evaporator and the run's last leg
+    page.mouse.move(*to(960, 760))
+    page.mouse.down()
+    page.mouse.move(*to(850, 600), steps=5)
+    page.mouse.up()
+    frame.locator("#p-sel h3:has-text('Selected: 1 run, 1 evaporator')").wait_for()
+    # dragged by the evaporator, the run and both its ends move together
+    before = state(page)
+    page.keyboard.down("Shift")                          # free, unsnapped
+    page.mouse.move(*to(900, 700))
+    page.mouse.down()
+    page.mouse.move(*to(930, 720), steps=4)
+    page.mouse.up()
+    page.keyboard.up("Shift")
+    s = _wait_state(page, lambda s: s["nodes"][e]["x"] > before["nodes"][e]["x"] + 10)
+    u = next(iter(s["units"].values()))["node"]
+    assert abs(s["nodes"][u]["x"] - before["nodes"][u]["x"] - 30) < 0.5 and abs(s["runs"][run]["pts"][0][1] - before["runs"][run]["pts"][0][1] - 20) < 0.5
+    page.keyboard.press("Delete")
+    s = _wait_state(page, lambda s: not s["runs"])
+    assert not s["evaps"] and [x["tag"] for x in s["unplaced"]] == ["E-1"]
+    page.keyboard.press("Control+z")
+    _wait_state(page, lambda s: len(s["runs"]) == 1 and len(s["evaps"]) == 1)
+
+
+def test_the_error_banner_and_the_tip_stay_in_sight_zoomed_in_and_scrolled(page):
+    show(page, empty_sheet(page))
+    frame = opened(page)
+    to = _screen(frame, {"page": {"w": 2592}})
+    frame.locator("button[data-tool=unit]").click()
+    page.mouse.click(*to(500, 500))
+    frame.locator("button[data-tool=run]").click()
+    page.mouse.click(*to(500, 500))
+    page.mouse.move(*to(700, 500))
+    page.mouse.click(*to(700, 500))
+    page.keyboard.press("Enter")                          # an open end: an error
+    frame.locator("#banners div:has-text('An open end')").wait_for()
+    for _ in range(8):
+        frame.locator("#zoomIn").click()
+    frame.locator("#view").evaluate("v => { v.scrollTop = v.scrollHeight; v.scrollLeft = v.scrollWidth; }")
+    view, banner = frame.locator("#view").bounding_box(), frame.locator("#banners div").bounding_box()
+    assert abs(banner["y"] - view["y"]) < 2 and banner["x"] < view["x"] + view["width"]
+    # the pointer's tip sits by the pointer, scrolled or not
+    frame.locator("button[data-tool=measure]").click()
+    page.mouse.click(view["x"] + 100, view["y"] + 200)
+    page.mouse.move(view["x"] + 300, view["y"] + 250)
+    tip = frame.locator("#tip").bounding_box()
+    assert abs(tip["x"] - (view["x"] + 314)) < 3 and abs(tip["y"] - (view["y"] + 264)) < 3

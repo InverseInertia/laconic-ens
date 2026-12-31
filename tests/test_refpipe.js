@@ -184,6 +184,24 @@ function drawing(legs, loads = []) {
   ok(Object.keys(s.nodes).length < before, 'nodes left with nothing go with their run');
 }
 
+// --- box selection ---------------------------------------------------------------------------------
+{
+  const s = drawing([[[20, 0], [20, 20]], [[0, -20]]]);   // E1 round a bend up and right, E2 straight down
+  const [r1, r2] = P.byAge(s.runs);
+  const box = (x1, y1, x2, y2, c) => { const a = at([x1, y1]), b = at([x2, y2]); return P.boxSelect(s, a[0], a[1], b[0], b[1], c); };
+  eq(box(-5, 5, 25, 25, false), { nodes: [s.runs[r1].b], runs: [] }, 'a window takes the nodes inside it, and only runs wholly inside');
+  eq(box(-5, 5, 25, 25, true).runs, [r1], 'a crossing box takes the runs it touches too');
+  eq(box(-5, -25, 25, 25, false).runs, [r1, r2], 'everything inside');
+  eq(box(30, 30, 40, 40, true), { nodes: [], runs: [] }, 'nothing there');
+  const before = JSON.parse(JSON.stringify(s));
+  P.moveSet(s, { nodes: [], runs: [r1] }, 9, -9);
+  eq(s.runs[r1].pts, before.runs[r1].pts.map(([x, y]) => [x + 9, y - 9]), 'a run moved takes its bends');
+  eq([s.nodes[s.runs[r1].a].x, s.nodes[s.runs[r1].b].y], [before.nodes[before.runs[r1].a].x + 9, before.nodes[before.runs[r1].b].y - 9], 'and its ends');
+  eq(s.runs[r2].pts, [], 'a run with one end moved keeps its own bends (none here)');
+  P.deleteSet(s, { nodes: [s.runs[r2].b], runs: [r2] });
+  eq([Object.keys(s.runs), s.unplaced.map((u) => u.tag)], [[r1], ['E2']], 'deleted: the run, and its evaporator back to place');
+}
+
 // --- loads ----------------------------------------------------------------------------------------------
 {
   const r = P.parseLoads('Tag\tLoad\tUnit\nMT-1\t12.4\tMBH\nMT-2\t8000\t\nbad\tx\t');

@@ -129,6 +129,8 @@ Sizes the liquid and suction lines of distributed refrigeration systems (a compr
   - **Track** (F11): with Ortho or Polar on, the pointer lines up with the nodes, units and evaporators along those directions (a dotted green line). Where the run's own direction crosses such a line it stops there (a green cross). So the second-to-last bend can sit exactly square to the evaporator it is going to.
   - **Route** (F9, on by default): a run ending on a node, a unit, an evaporator or another run gets there square to the drawing angle, with the one bend it needs, shown before you click. It keeps going the way the run already goes where it can; **Tab** takes the other bend. From a unit to an evaporator is then two clicks. Units and evaporators snap from anywhere on their symbol.
 - **Select** (S): click a run, a node, a unit, an evaporator or a label to edit it in **Selected**; drag a node, a bend or a label to move it (a moved label stays pinned until **Unpin label**).
+  - A dragged node, unit, evaporator or bend snaps to the other nodes, bends, midpoints, intersections and runs (never to itself or its own runs). With **Track** and Ortho or Polar on, it lines up square with the points next to it along its runs, so the runs to it stay square, and with the other nodes. Placing a unit or an evaporator snaps and tracks the same way. Hold **Shift** for neither.
+  - **A box**: drag on empty paper. Left to right takes what is wholly inside; right to left (dashed, green) also takes what it touches. Shift + a box adds to the selection; **Ctrl+A** takes everything; Esc lets go. Drag any of them to move them together (snapped to what stays put, or held to ortho or polar). Del deletes them, and **Selected** sets a note over all their labels or unpins them.
   - Del deletes; Ctrl+Z and Ctrl+Y undo and redo (while a run is being laid, Ctrl+Z takes back its last point). The undo history lasts while the plugin is open.
   - Ctrl + the wheel zooms; Space + drag or the middle button pans.
 - **Selected** has:
@@ -143,6 +145,8 @@ Sizes the liquid and suction lines of distributed refrigeration systems (a compr
 - SST, SCT, subcooling and superheat;
 - the **liquid** and **suction budgets**: the most saturation temperature the line may lose from the unit to any evaporator;
 - the minimum liquid and suction velocities, and the minimum velocities in risers (blank: as level runs).
+
+**Units and evaporators on screen.** **Labels and overlay** → **Unit and evaporator symbols** sets their size in points across (12 by default), to suit a crowded plan. **View → Units and evaporators** hides them on screen, leaving a small cross at each to pick and snap to. Whether they go on the overlay is a setting of its own.
 
 **Labels** are the drawings' format, `ft:30' (1/2"- 1 1/8")`: the length rounded up to the foot, then the liquid and suction sizes as stacked fractions; a riser's starts `Vertical`. **Labels and overlay** sets their colour, text height, line weight, fractions stacked or inline, and whether the units and evaporators go on the overlay. Labels are placed as pipenet's balloons are: in one of a set of spots around their run, clear of each other, the equipment and the pipes, on a leader with an arrowhead.
 

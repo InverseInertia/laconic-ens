@@ -116,6 +116,7 @@
     <button id="zoomOut" title="Zoom out (Ctrl+−)">−</button><button id="zoomIn" title="Zoom in (Ctrl+=)">+</button><button id="zoomFit" title="Fit the page">Fit</button>
   </div>
   <label class="c"><input type="checkbox" id="showLabels" checked> Labels</label>
+  <label class="c" title="On screen only: off leaves a small cross at each, to pick and snap to. Whether they go on the overlay is under Settings"><input type="checkbox" id="showEquip" checked> Units and evaporators</label>
   <label class="c"><input type="checkbox" id="showIds"> Run numbers</label>
   <label class="c"><input type="checkbox" id="showFlags" checked> Ring flagged runs</label>
   <h3>Reference</h3>
@@ -133,11 +134,12 @@
 </aside>
 <main>
   <div id="view">
-    <div id="banners"></div>
     <div id="stage"><div id="page"></div><img id="bg" alt="" hidden><div id="drawing"></div></div>
-    <div id="drop" hidden></div>
-    <div id="tip" hidden></div>
   </div>
+  <!-- over the view, not in it, so they stay put however it is zoomed and scrolled -->
+  <div id="banners"></div>
+  <div id="drop" hidden></div>
+  <div id="tip" hidden></div>
   <div id="cmd"><span class="prompt" id="prompt">Select</span><input id="cmdIn" autocomplete="off" spellcheck="false"><span class="status" id="status"></span></div>
 </main>
 <aside class="right">

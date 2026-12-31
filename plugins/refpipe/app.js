@@ -17,7 +17,7 @@
   let tool = 'select', selected = {}, zoom = 1, theme = {};
   let past = [], future = [], writeTimer = 0, previewTimer = 0, posted = 0, heard = false, drag = null, pan = null, space = false;
   const aids = { osnap: true, ortho: false, polar: true, track: true, route: true, inc: 45, base: 0 };
-  let flip = false, fitted = false, lastP = null;
+  let flip = false, fitted = false, lastP = null, shift = false;
   // the tool's work in progress: a run being laid ({pts, start, z}), a measure or a scale's first point,
   // a riser's node waiting for its rise
   let draft = null, hover = null, cursor = null, lastLabels = {}, labels = [];
@@ -106,12 +106,17 @@
     net = P.analyze(state);
     res = P.results(inputs, net);
     for (const k of ['run', 'node', 'unit', 'evap']) if (selected[k] && !state[k === 'run' ? 'runs' : k === 'node' ? 'nodes' : k + 's'][selected[k]]) selected = {};
+    if (selected.nodes) {   // a box's selection: what is left of it
+      selected = { nodes: selected.nodes.filter((id) => state.nodes[id]), runs: selected.runs.filter((id) => state.runs[id]) };
+      if (!selected.nodes.length && !selected.runs.length) selected = {};
+    }
     labels = show.labels ? P.placeLabels(state, net, res, { prev: lastLabels, effort: drag ? 20 : 120 }) : [];
     lastLabels = Object.fromEntries(labels.map((it) => [it.id, { x: it.x, y: it.y }]));
     redraw();
     renderSide();
     banners();
     $('#showIds').checked = !!state.show.ids;
+    $('#showEquip').checked = state.show.equip !== false;
     $('#showFlags').checked = !!state.show.flags;
     showRef();
   }
@@ -131,6 +136,10 @@
     if (draft && draft.pts && draft.pts.length) {
       const pts = cursor ? [...draft.pts, ...((hover && hover.bend) || []), cursor] : draft.pts;
       out.push(`<polyline points="${pts.map((p) => p.join(',')).join(' ')}" fill="none" stroke="${hi}" stroke-width="${1.5 * k}" stroke-dasharray="${4 * k} ${3 * k}"/>`);
+    }
+    if (drag && drag.kind === 'box') {
+      const [a, b] = [drag.p0, drag.p1], cross = b[0] < a[0];
+      out.push(`<rect x="${Math.min(a[0], b[0])}" y="${Math.min(a[1], b[1])}" width="${Math.abs(b[0] - a[0])}" height="${Math.abs(b[1] - a[1])}" fill="${cross ? '#2e9d4f' : '#1f5fa8'}" fill-opacity="0.08" stroke="${cross ? '#2e9d4f' : '#1f5fa8'}" stroke-width="${k}"${cross ? ` stroke-dasharray="${4 * k} ${3 * k}"` : ''}/>`);
     }
     if (hover && hover.track) for (const [x1, y1, x2, y2] of hover.track.lines)
       out.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#2e9d4f" stroke-width="${k}" stroke-dasharray="${2 * k} ${3 * k}"/>`);
@@ -273,9 +282,9 @@
   function aim(p) {
     const from = draft && draft.pts && draft.pts.length ? draft.pts[draft.pts.length - 1] : null;
     let s = null;
-    if (aids.osnap) {
+    if (aids.osnap && !shift) {
       // a unit or an evaporator snaps from anywhere on its symbol
-      const r = state.style.text + tol();
+      const r = (state.show.equip === false ? 0 : P.symR(state)) + tol();
       for (const x of [...Object.values(state.units), ...Object.values(state.evaps)]) {
         const n = state.nodes[x.node];
         if (n && Math.abs(n.x - p[0]) <= r && Math.abs(n.y - p[1]) <= r && (!s || Math.hypot(n.x - p[0], n.y - p[1]) < Math.hypot(s.pt[0] - p[0], s.pt[1] - p[1]))) s = { pt: [n.x, n.y], kind: 'node', node: x.node };
@@ -290,7 +299,7 @@
       }
       return out;
     }
-    if (aids.track && (aids.ortho || aids.polar)) {
+    if (aids.track && !shift && (aids.ortho || aids.polar)) {
       const points = [];
       for (const n of Object.values(state.nodes)) points.push([n.x, n.y]);
       if (draft && draft.pts) points.push(...draft.pts.slice(0, -1));
@@ -304,13 +313,58 @@
     return { pt: P.constrain(from, p, { ortho: aids.ortho, polar: aids.polar, inc: aids.inc, base: aids.base }), snap: null };
   }
 
+  // a selection as a set of nodes and runs, and whether a hit is in the box's selection
+  const asSet = (sel) => sel.nodes ? { nodes: sel.nodes.slice(), runs: sel.runs.slice() }
+    : { nodes: [sel.node || (sel.unit && state.units[sel.unit].node) || (sel.evap && state.evaps[sel.evap].node)].filter(Boolean), runs: sel.run ? [sel.run] : [] };
+  const inSet = (h) => {
+    const node = h.node || (h.unit && state.units[h.unit].node) || (h.evap && state.evaps[h.evap].node);
+    return node ? selected.nodes.includes(node) : (h.run || h.label) ? selected.runs.includes(h.run || h.label) : false;
+  };
+
+  /* Where a dragged node (a unit's, an evaporator's, a tee's) or bend goes: snapped to the other nodes, bends,
+     midpoints, intersections and runs, but never to itself, the riser stacked on it or its own runs; else, with
+     Track and Ortho or Polar on, lined up square with the points next to it along its runs (so the runs to it
+     stay square) and with the other nodes; else where the pointer is. Shift held: where the pointer is. */
+  function dragAim(p) {
+    if (shift) return { pt: p, snap: null };
+    let mine, runs, near;
+    if (drag.kind === 'node') {
+      const n = state.nodes[drag.id];
+      mine = Object.keys(state.nodes).filter((id) => Math.hypot(state.nodes[id].x - n.x, state.nodes[id].y - n.y) < 1e-6);
+      runs = Object.keys(state.runs).filter((r) => mine.includes(state.runs[r].a) || mine.includes(state.runs[r].b));
+      near = runs.map((r) => { const ps = P.path(state, r, mine.includes(state.runs[r].a) ? state.runs[r].a : state.runs[r].b); return ps[1]; }).filter((q) => q && Math.hypot(q[0] - n.x, q[1] - n.y) > 1e-6);
+    } else {
+      const r = state.runs[drag.run], ps = P.path(state, drag.run, r.a), i = drag.i + 1;
+      mine = []; runs = [drag.run]; near = [ps[i - 1], ps[i + 1]];
+    }
+    if (aids.osnap) {
+      const s = P.snap(state, p, tol(), { skipNodes: mine, skipRuns: runs, modes: { node: true, end: true, mid: true, int: true, near: drag.kind === 'node' } });
+      if (s) return { pt: s.pt, snap: s };
+    }
+    if (aids.track && (aids.ortho || aids.polar)) {
+      const others = Object.keys(state.nodes).filter((id) => !mine.includes(id)).map((id) => [state.nodes[id].x, state.nodes[id].y]);
+      // the points next to it first: two of them crossing puts it square to both
+      const t = P.track(p, tol(), { points: near, base: aids.base, ortho: aids.ortho, inc: aids.inc }) || P.track(p, tol(), { points: others, base: aids.base, ortho: aids.ortho, inc: aids.inc });
+      if (t) return { pt: t.pt, snap: null, track: t };
+    }
+    return { pt: p, snap: null };
+  }
+
   drawing.addEventListener('pointerdown', (ev) => {
     if (ev.button === 1 || space) { pan = { x: ev.clientX, y: ev.clientY, l: view.scrollLeft, t: view.scrollTop }; drawing.setPointerCapture(ev.pointerId); ev.preventDefault(); return; }
     if (ev.button !== 0) return;
     const p = at(ev);
     if (tool === 'select') {
       const h = hit(ev, p);
-      if (!h) { selected = {}; refresh(); return; }
+      drawing.setPointerCapture(ev.pointerId);
+      // on nothing: a selection box; on a member of the box's selection: the whole selection moves
+      if (!h) { drag = { kind: 'box', p0: p, p1: p, add: ev.shiftKey }; return; }
+      if (selected.nodes && inSet(h)) {
+        const node = h.node || (h.unit && state.units[h.unit].node) || (h.evap && state.evaps[h.evap].node);
+        const grab = node ? [state.nodes[node].x, state.nodes[node].y] : p;
+        drag = { kind: 'set', p0: p, grab, done: [0, 0], before: JSON.stringify(state) };
+        return;
+      }
       if (h.label) { selected = { run: h.label }; const it = labels.find((x) => x.id === h.label); drag = { kind: 'label', id: h.label, dx: it ? p[0] - it.x : 0, dy: it ? p[1] - it.y : 0, before: JSON.stringify(state) }; }
       else if (h.bend) { selected = { run: h.bend.run }; drag = { kind: 'bend', ...h.bend, before: JSON.stringify(state) }; }
       else {
@@ -329,12 +383,33 @@
   drawing.addEventListener('pointermove', (ev) => {
     if (pan) { view.scrollLeft = pan.l - (ev.clientX - pan.x); view.scrollTop = pan.t - (ev.clientY - pan.y); return; }
     const p = at(ev);
+    if (drag && drag.kind === 'box') { drag.p1 = p; redraw(); return; }
+    if (drag && drag.kind === 'set') {
+      // the grabbed point goes where the pointer means: snapped to what is not moving, or held to ortho or polar
+      const want = [drag.grab[0] + p[0] - drag.p0[0], drag.grab[1] + p[1] - drag.p0[1]];
+      let to = want, s = null;
+      if (!shift) {
+        const moving = new Set(selected.nodes);
+        for (const r of selected.runs) { moving.add(state.runs[r].a); moving.add(state.runs[r].b); }
+        const grabNow = [drag.grab[0] + drag.done[0], drag.grab[1] + drag.done[1]];
+        s = aids.osnap ? P.snap(state, want, tol(), { skipNodes: [...Object.keys(state.nodes).filter((id) => moving.has(id) || Math.hypot(state.nodes[id].x - grabNow[0], state.nodes[id].y - grabNow[1]) < 1e-6)],
+          skipRuns: Object.keys(state.runs).filter((r) => moving.has(state.runs[r].a) || moving.has(state.runs[r].b)), modes: { node: true, end: true, mid: true, int: true } }) : null;
+        to = s ? s.pt : P.constrain(drag.grab, want, { ortho: aids.ortho, polar: aids.polar, inc: aids.inc, base: aids.base });
+      }
+      const d = [to[0] - drag.grab[0], to[1] - drag.grab[1]];
+      P.moveSet(state, selected, d[0] - drag.done[0], d[1] - drag.done[1]);
+      drag.done = d;
+      hover = s ? { pt: s.pt, snap: s } : null;
+      net = P.analyze(state); res = P.results(inputs, net);
+      labels = show.labels ? P.placeLabels(state, net, res, { prev: lastLabels, effort: 10 }) : [];
+      redraw();
+      return;
+    }
     if (drag) {
-      const s = drag.kind === 'node' && aids.osnap ? P.snap(state, p, tol(), { modes: { node: true, end: true, mid: true, near: false, int: true } }) : null;
-      const me = state.nodes[drag.id];
-      const q = s && Math.hypot(s.pt[0] - me.x, s.pt[1] - me.y) > 1e-6 ? s.pt : p;
-      if (drag.kind === 'node') { P.moveNode(state, drag.id, q); drag.moved = true; }
-      else if (drag.kind === 'bend') state.runs[drag.run].pts[drag.i] = q;
+      const g = dragAim(p);
+      hover = g;
+      if (drag.kind === 'node') { P.moveNode(state, drag.id, g.pt); drag.moved = true; }
+      else if (drag.kind === 'bend') state.runs[drag.run].pts[drag.i] = g.pt;
       else if (drag.kind === 'label') state.runs[drag.id].lbl = { x: p[0] - drag.dx, y: p[1] - drag.dy };
       net = P.analyze(state); res = P.results(inputs, net);
       labels = show.labels ? P.placeLabels(state, net, res, { prev: lastLabels, effort: 10 }) : [];
@@ -351,6 +426,21 @@
   const endDrag = () => {
     if (pan) { pan = null; return; }
     if (!drag) return;
+    hover = null;
+    if (drag.kind === 'box') {
+      const { p0, p1, add } = drag;
+      drag = null;
+      if (Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) * zoom < 3) { if (!add) selected = {}; refresh(); return; }   // a click on nothing
+      const got = P.boxSelect(state, p0[0], p0[1], p1[0], p1[1], p1[0] < p0[0]);
+      if (add && (selected.nodes || selected.run || selected.node || selected.unit || selected.evap)) {
+        const was = asSet(selected);
+        got.nodes = [...new Set([...was.nodes, ...got.nodes])]; got.runs = [...new Set([...was.runs, ...got.runs])];
+      }
+      selected = got.nodes.length || got.runs.length ? got : {};
+      tab('sel');
+      refresh();
+      return;
+    }
     const d = drag; drag = null;
     commit(d.before);
   };
@@ -491,7 +581,7 @@
   }
   function cancel() { draft = null; cursor = null; hover = null; tip(null); askState = null; prompt(PROMPTS[tool]); redraw(); }
 
-  const PROMPTS = { select: 'Select: click a run, node, unit, evaporator or label; drag to move', run: 'Run: first point', riser: 'Riser: click a node or a run',
+  const PROMPTS = { select: 'Select: click a run, node, unit, evaporator or label, or drag a box on nothing; drag to move', run: 'Run: first point', riser: 'Riser: click a node or a run',
     unit: 'Unit: click where it stands', evap: 'Evaporator: click where it stands', measure: 'Measure: first point', calibrate: 'Scale: the first point of a known distance' };
   function setTool(t) {
     tool = t; draft = null; cursor = null; hover = null; askState = null;
@@ -544,13 +634,18 @@
     const ownText = typing && !(ev.target === cmdIn && !cmdIn.value);
     if ((ev.ctrlKey || ev.metaKey) && !ownText) {
       if (ev.key.toLowerCase() === 'z' && !ev.shiftKey) { ev.preventDefault(); if (!unclick()) undo(); return; }
+      if (ev.key.toLowerCase() === 'a' && tool === 'select' && !typing) { ev.preventDefault(); selected = { nodes: Object.keys(state.nodes), runs: Object.keys(state.runs) }; tab('sel'); refresh(); return; }
       if (ev.key.toLowerCase() === 'y' || (ev.key.toLowerCase() === 'z' && ev.shiftKey)) { ev.preventDefault(); redo(); return; }
       if (ev.key === '=' || ev.key === '+') { ev.preventDefault(); setZoom(zoom * 1.25); return; }
       if (ev.key === '-') { ev.preventDefault(); setZoom(zoom / 1.25); return; }
     }
     if (typing && ev.target !== cmdIn) return;
     if (ev.key === ' ' && ev.target !== cmdIn) { space = true; document.body.dataset.pan = ''; ev.preventDefault(); return; }
-    if (ev.key === 'Escape') { if (askState && askState.cancelled) askState.cancelled(); cancel(); if (tool !== 'select' && !draft) setTool('select'); return; }
+    if (ev.key === 'Escape') {
+      if (askState && askState.cancelled) askState.cancelled();
+      if (tool === 'select' && !draft && (selected.nodes || Object.keys(selected).length)) { selected = {}; refresh(); return; }
+      cancel(); if (tool !== 'select' && !draft) setTool('select'); return;
+    }
     if (ev.key === 'Enter' && tool === 'run' && draft && ev.target !== cmdIn) { finishRun(null); return; }
     if ((ev.key === 'Delete' || ev.key === 'Backspace') && ev.target !== cmdIn) { deleteSelected(); ev.preventDefault(); return; }
     if (ev.target === cmdIn) return;
@@ -558,7 +653,9 @@
     if (draft && /^[\d@.\-'"<,]$/.test(ev.key)) { cmdIn.focus(); return; }
     if (!ev.ctrlKey && !ev.metaKey && !ev.altKey && KEYS[ev.key.toLowerCase()]) setTool(KEYS[ev.key.toLowerCase()]);
   });
-  document.addEventListener('keyup', (ev) => { if (ev.key === ' ') { space = false; delete document.body.dataset.pan; } });
+  document.addEventListener('keyup', (ev) => { if (ev.key === ' ') { space = false; delete document.body.dataset.pan; } if (ev.key === 'Shift') shift = false; });
+  // Shift held: no snap or tracking, the pointer as it is (and ortho or polar still from the last point)
+  for (const t of ['pointermove', 'pointerdown']) drawing.addEventListener(t, (ev) => { shift = ev.shiftKey; }, true);
   function toggleAid(k) {
     aids[k] = !aids[k];
     if (k === 'ortho' && aids.ortho) aids.polar = false;
@@ -567,6 +664,7 @@
   }
   function syncAids() { for (const k of ['osnap', 'ortho', 'polar', 'track', 'route']) $('#' + k).setAttribute('aria-pressed', String(aids[k])); }
   function deleteSelected() {
+    if (selected.nodes) { const sel = selected; change(() => P.deleteSet(state, sel)); selected = {}; refresh(); return; }
     if (selected.run && state.runs[selected.run]) change(() => P.deleteRun(state, selected.run));
     else if (selected.node && state.nodes[selected.node]) change(() => P.deleteNode(state, selected.node));
     else if (selected.unit) change(() => { const n = state.units[selected.unit].node; delete state.units[selected.unit]; P.prune(state); return n; });
@@ -624,6 +722,20 @@
   function renderSel() {
     const p = $('#p-sel');
     p.innerHTML = '';
+    if (selected.nodes) {
+      const units = Object.values(state.units).filter((u) => selected.nodes.includes(u.node)).length;
+      const evaps = Object.values(state.evaps).filter((e) => selected.nodes.includes(e.node)).length;
+      const parts = [[selected.runs.length, 'run'], [units, 'unit'], [evaps, 'evaporator']].filter(([n]) => n).map(([n, w]) => `${n} ${w}${n === 1 ? '' : 's'}`);
+      p.append(el('h3', null, `Selected: ${parts.join(', ') || `${selected.nodes.length} node${selected.nodes.length === 1 ? '' : 's'}`}`));
+      p.append(el('div', { class: 'hint' }, 'Drag any of them to move them together (snapped to what stays put, or held to ortho or polar; Shift for neither). Del deletes them; Esc lets go. Shift + a box adds to the selection.'));
+      if (selected.runs.length) {
+        p.append(el('label', { class: 'f' }, el('span', null, 'Note over their labels'), el('input', { list: 'notes', placeholder: 'unchanged', onchange: (ev) => change(() => { for (const r of selected.runs) { if (ev.target.value.trim()) state.runs[r].note = ev.target.value.trim(); else delete state.runs[r].note; } }) })),
+          el('datalist', { id: 'notes' }, ['Underground PVC'].map((n) => el('option', { value: n }))));
+        p.append(el('div', { class: 'row-btns' }, el('button', { onclick: () => change(() => { for (const r of selected.runs) delete state.runs[r].lbl; }) }, 'Unpin their labels')));
+      }
+      p.append(el('div', { class: 'row-btns' }, el('button', { onclick: deleteSelected }, 'Delete them'), el('button', { onclick: () => { selected = {}; refresh(); } }, 'Deselect')));
+      return;
+    }
     if (selected.run && state.runs[selected.run]) {
       const id = selected.run, r = state.runs[id], w = net.runs[id], g = P.runGeometry(state, id), rr = res.runs[id];
       p.append(el('h3', null, `Run ${w ? w.row + 1 : '(not connected)'}${g.riser ? ' · riser' : ''}`));
@@ -690,7 +802,7 @@
     }
     p.append(el('div', { class: 'hint' }, 'Nothing selected. Lay runs with the Run tool (L) from a unit to the evaporators; risers with R. Click anything with Select (S) to edit it.'));
     p.append(el('div', { class: 'sub' }, 'Keys'));
-    p.append(el('div', { class: 'hint' }, 'F3 snap · F8 ortho · F10 polar · Enter end a run · Esc cancel · Del delete · Ctrl+Z undo · Space+drag or middle button pan · Ctrl+wheel zoom'));
+    p.append(el('div', { class: 'hint' }, 'Drag on nothing for a box (left to right: what is inside; right to left: what it touches) · Ctrl+A all · F3 snap · F8 ortho · F10 polar · F11 track · F9 route · Tab flip the bend · Shift no snap · Enter end a run · Esc cancel · Del delete · Ctrl+Z undo · Space+drag or middle button pan · Ctrl+wheel zoom'));
     if (!Object.keys(state.runs).length) p.append(el('div', { class: 'row-btns' }, el('button', { id: 'example', onclick: () => { const before = JSON.stringify(state); const ex = P.example(); state = P.normalize({ ...ex, page: { ...ex.page, ...state.page } }); commit(before); fit(); } }, 'Start from an example')));
   }
 
@@ -751,6 +863,7 @@
     p.append(el('h3', null, 'Labels and overlay'));
     p.append(el('label', { class: 'f' }, el('span', null, 'Colour'), el('input', { type: 'color', value: state.style.color, onchange: (ev) => change(() => { state.style.color = ev.target.value; }) })));
     p.append(field('Text height, pt', state.style.text, (v) => change(() => { const x = Number(v); if (x > 0) state.style.text = x; })));
+    p.append(field('Unit and evaporator symbols, pt across', +(2 * P.symR(state)).toFixed(2), (v) => change(() => { const x = Number(v); if (x > 0) state.style.sym = x / 2; })));
     p.append(field('Line weight, pt', state.style.lw, (v) => change(() => { const x = Number(v); if (x > 0) state.style.lw = x; })));
     p.append(pick('Fractions', state.style.frac, [['stack', 'Stacked'], ['inline', 'Inline (1-1/8)']], (v) => change(() => { state.style.frac = v; })));
     p.append(el('label', { class: 'c' }, el('input', { type: 'checkbox', checked: !!state.style.symbols, onchange: (ev) => change(() => { state.style.symbols = ev.target.checked; }) }), 'Units and evaporators on the overlay'));
@@ -852,6 +965,7 @@
   $('#zoomOut').addEventListener('click', () => setZoom(zoom / 1.25));
   $('#zoomFit').addEventListener('click', fit);
   $('#showLabels').addEventListener('change', (ev) => { show.labels = ev.target.checked; refresh(); });
+  $('#showEquip').addEventListener('change', (ev) => change(() => { state.show.equip = ev.target.checked; }));
   $('#showIds').addEventListener('change', (ev) => change(() => { state.show.ids = ev.target.checked; }));
   $('#showFlags').addEventListener('change', (ev) => change(() => { state.show.flags = ev.target.checked; }));
   $('#refPick').addEventListener('click', () => $('#refFile').click());
