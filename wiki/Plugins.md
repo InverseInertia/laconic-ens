@@ -123,10 +123,10 @@ Sizes the liquid and suction lines of distributed refrigeration systems (a compr
 - **Unit** (U) and **Evap.** (E): place a compressor unit or an evaporator. An evaporator from the **Loads** list keeps its tag and load.
 - **Measure** (M): the distance between two points, at the drawing's scale.
 - **Aids**:
-  - **Snap** (F3): nodes, bends, midpoints, intersections, perpendiculars and the nearest point on a run.
+  - **Snap** (F3): nodes, bends, midpoints, intersections, perpendiculars and the nearest point on a run. Off, nothing pulls what you place or drag, tracking included; Ortho still holds a run, or a dragged selection, square.
   - **Ortho** (F8): right angles from the **Drawing angle**.
   - **Polar** (F10): tracking at the **Polar angle**'s multiples.
-  - **Track** (F11): with Ortho or Polar on, the pointer lines up with the nodes, units and evaporators along those directions (a dotted green line). Where the run's own direction crosses such a line it stops there (a green cross). So the second-to-last bend can sit exactly square to the evaporator it is going to.
+  - **Track** (F11): with Snap and Ortho or Polar on, the pointer lines up with the nodes, units and evaporators along those directions (a dotted green line). Where the run's own direction crosses such a line it stops there (a green cross). So the second-to-last bend can sit exactly square to the evaporator it is going to.
   - **Route** (F9, on by default): a run ending on a node, a unit, an evaporator or another run gets there square to the drawing angle, with the one bend it needs, shown before you click. It keeps going the way the run already goes where it can; **Tab** takes the other bend. From a unit to an evaporator is then two clicks. Units and evaporators snap from anywhere on their symbol.
 - **Select** (S): click a run, a node, a unit, an evaporator or a label to edit it in **Selected**; drag a node, a bend or a label to move it (a moved label stays pinned until **Unpin label**).
   - A dragged node, unit, evaporator or bend snaps to the other nodes, bends, midpoints, intersections and runs (never to itself or its own runs). With **Track** and Ortho or Polar on, it lines up square with the points next to it along its runs, so the runs to it stay square, and with the other nodes. Placing a unit or an evaporator snaps and tracks the same way. Hold **Shift** for neither.

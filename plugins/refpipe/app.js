@@ -299,7 +299,7 @@
       }
       return out;
     }
-    if (aids.track && !shift && (aids.ortho || aids.polar)) {
+    if (aids.osnap && aids.track && !shift && (aids.ortho || aids.polar)) {
       const points = [];
       for (const n of Object.values(state.nodes)) points.push([n.x, n.y]);
       if (draft && draft.pts) points.push(...draft.pts.slice(0, -1));
@@ -323,8 +323,8 @@
 
   /* Where a dragged node (a unit's, an evaporator's, a tee's) or bend goes: snapped to the other nodes, bends,
      midpoints, intersections and runs, but never to itself, the riser stacked on it or its own runs; else, with
-     Track and Ortho or Polar on, lined up square with the points next to it along its runs (so the runs to it
-     stay square) and with the other nodes; else where the pointer is. Shift held: where the pointer is. */
+     Snap, Track and Ortho or Polar on, lined up square with the points next to it along its runs (so the runs to it
+     stay square) and with the other nodes; else where the pointer is. Snap off or Shift held: where the pointer is. */
   function dragAim(p) {
     if (shift) return { pt: p, snap: null };
     let mine, runs, near;
@@ -341,7 +341,7 @@
       const s = P.snap(state, p, tol(), { skipNodes: mine, skipRuns: runs, modes: { node: true, end: true, mid: true, int: true, near: drag.kind === 'node' } });
       if (s) return { pt: s.pt, snap: s };
     }
-    if (aids.track && (aids.ortho || aids.polar)) {
+    if (aids.osnap && aids.track && (aids.ortho || aids.polar)) {
       const others = Object.keys(state.nodes).filter((id) => !mine.includes(id)).map((id) => [state.nodes[id].x, state.nodes[id].y]);
       // the points next to it first: two of them crossing puts it square to both
       const t = P.track(p, tol(), { points: near, base: aids.base, ortho: aids.ortho, inc: aids.inc }) || P.track(p, tol(), { points: others, base: aids.base, ortho: aids.ortho, inc: aids.inc });
@@ -394,7 +394,8 @@
         const grabNow = [drag.grab[0] + drag.done[0], drag.grab[1] + drag.done[1]];
         s = aids.osnap ? P.snap(state, want, tol(), { skipNodes: [...Object.keys(state.nodes).filter((id) => moving.has(id) || Math.hypot(state.nodes[id].x - grabNow[0], state.nodes[id].y - grabNow[1]) < 1e-6)],
           skipRuns: Object.keys(state.runs).filter((r) => moving.has(state.runs[r].a) || moving.has(state.runs[r].b)), modes: { node: true, end: true, mid: true, int: true } }) : null;
-        to = s ? s.pt : P.constrain(drag.grab, want, { ortho: aids.ortho, polar: aids.polar, inc: aids.inc, base: aids.base });
+        // ortho holds it square; polar tracking, like the snaps, only with Snap on
+        to = s ? s.pt : P.constrain(drag.grab, want, { ortho: aids.ortho, polar: aids.polar && aids.osnap, inc: aids.inc, base: aids.base });
       }
       const d = [to[0] - drag.grab[0], to[1] - drag.grab[1]];
       P.moveSet(state, selected, d[0] - drag.done[0], d[1] - drag.done[1]);

@@ -338,3 +338,19 @@ def test_the_error_banner_and_the_tip_stay_in_sight_zoomed_in_and_scrolled(page)
     page.mouse.move(view["x"] + 300, view["y"] + 250)
     tip = frame.locator("#tip").bounding_box()
     assert abs(tip["x"] - (view["x"] + 314)) < 3 and abs(tip["y"] - (view["y"] + 264)) < 3
+
+
+def test_with_snap_off_a_dragged_evaporator_goes_where_the_pointer_does(page):
+    show(page, empty_sheet(page))
+    frame = opened(page)
+    to, s = _unit_evap_run(page, frame)
+    bend = next(iter(s["runs"].values()))["pts"][0]
+    e = s["nodes"][next(iter(s["evaps"].values()))["node"]]
+    frame.locator("#ortho").click()                     # tracking would hold it under the bend
+    frame.locator("#osnap").click()                     # but Snap is off
+    page.mouse.move(*to(e["x"], e["y"]))
+    page.mouse.down()
+    page.mouse.move(*to(e["x"] + 1.5, e["y"] + 60), steps=4)
+    page.mouse.up()
+    s = _wait_state(page, lambda s: s["nodes"][next(iter(s["evaps"].values()))["node"]]["y"] > e["y"] + 30)
+    assert abs(s["nodes"][next(iter(s["evaps"].values()))["node"]]["x"] - bend[0] - 1.5) < 0.2
