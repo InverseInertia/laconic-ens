@@ -533,6 +533,7 @@
   function placeLabels(state, net, res, opts = {}) {
     const fs = state.style.text, color = opts.color || state.style.color, items = [];
     for (const id of net.order) {
+      if (state.runs[id].hide) continue;   // hidden on the drawing (a case's own take-off assembly)
       const lb = label(state, net, res, id), [ax, ay] = anchor(state, id), m = labelSvg(lb, 0, 0, fs, color, state.style.frac);
       const r = state.runs[id], d = fs * 2.2;
       const pin = r.lbl && isFinite(r.lbl.x) && isFinite(r.lbl.y) ? r.lbl : null;
@@ -545,7 +546,7 @@
       if (p) obstacles.push({ x: p.x - sr, y: p.y - sr, w: 2 * sr, h: 2 * sr });
     }
     for (const id of Object.keys(state.runs)) {
-      if (!state.nodes[state.runs[id].a] || !state.nodes[state.runs[id].b]) continue;
+      if (!state.nodes[state.runs[id].a] || !state.nodes[state.runs[id].b] || state.runs[id].hide) continue;
       const pts = path(state, id, state.runs[id].a);
       for (let i = 1; i < pts.length; i++) {
         const L = dist(pts[i - 1], pts[i]), k = Math.max(1, Math.ceil(L / s));
@@ -601,7 +602,8 @@
   function overlay(state, net, res, opts = {}) {
     const { w, h } = state.page, color = state.style.color, lw = state.style.lw, fs = state.style.text;
     const labels = opts.labels || placeLabels(state, net, res, { prev: opts.prev, effort: opts.effort });
-    const plan = net.order.filter((id) => !net.runs[id].riser), risers = net.order.filter((id) => net.runs[id].riser);
+    const shown = net.order.filter((id) => !state.runs[id].hide);
+    const plan = shown.filter((id) => !net.runs[id].riser), risers = shown.filter((id) => net.runs[id].riser);
     const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${f2(w)}pt" height="${f2(h)}pt" viewBox="0 0 ${f2(w)} ${f2(h)}">`,
       `<g id="runs">${runsSvg(state, plan, color, lw)}</g>`, `<g id="risers">${runsSvg(state, risers, color, lw * 0.8)}</g>`,
       `<g id="leaders">${labels.map((it) => leaderSvg(it.lead, color, fs, lw * 0.5)).join('')}</g>`,
@@ -646,7 +648,10 @@
     if (res && state.show.flags) for (const id of net.order) { const rr = res.runs[id]; if (rr && (rr.fl || rr.fs)) out.push(halo(id, th.err, 5)); }
     if (sel.run && state.runs[sel.run]) out.push(halo(sel.run, th.hi, 6));
     for (const id of sel.runs || []) if (state.runs[id] && state.nodes[state.runs[id].a] && state.nodes[state.runs[id].b]) out.push(halo(id, th.hi, 4));
-    out.push(runsSvg(state, ids.filter((id) => net.runs[id]), color, lw, 'run'));
+    out.push(runsSvg(state, ids.filter((id) => net.runs[id] && !state.runs[id].hide), color, lw, 'run'));
+    // runs hidden on the drawing: sized all the same, shown here faint and dotted to pick
+    const hid = ids.filter((id) => net.runs[id] && state.runs[id].hide);
+    if (hid.length) out.push(runsSvg(state, hid, th.soft, lw, 'run').replace(/stroke-width="([\d.]+)"/g, 'stroke-width="$1" stroke-dasharray="1 2.5" opacity="0.8"'));
     if (left.length) out.push(runsSvg(state, left, th.soft, lw, 'run').replace(/stroke-width/g, 'stroke-dasharray="4 3" stroke-width'));
     // the bends of the selected run, as grips
     if (sel.run && state.runs[sel.run]) for (const [i, p] of state.runs[sel.run].pts.entries()) out.push(`<rect class="grip" data-run="${esc(sel.run)}" data-i="${i}" x="${f2(p[0] - 2.5)}" y="${f2(p[1] - 2.5)}" width="5" height="5" fill="${esc(th.paper)}" stroke="${esc(th.hi)}" stroke-width="1"/>`);

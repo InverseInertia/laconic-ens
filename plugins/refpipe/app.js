@@ -732,7 +732,9 @@
       if (selected.runs.length) {
         p.append(el('label', { class: 'f' }, el('span', null, 'Note over their labels'), el('input', { list: 'notes', placeholder: 'unchanged', onchange: (ev) => change(() => { for (const r of selected.runs) { if (ev.target.value.trim()) state.runs[r].note = ev.target.value.trim(); else delete state.runs[r].note; } }) })),
           el('datalist', { id: 'notes' }, ['Underground PVC'].map((n) => el('option', { value: n }))));
-        p.append(el('div', { class: 'row-btns' }, el('button', { onclick: () => change(() => { for (const r of selected.runs) delete state.runs[r].lbl; }) }, 'Unpin their labels')));
+        p.append(el('div', { class: 'row-btns' }, el('button', { onclick: () => change(() => { for (const r of selected.runs) delete state.runs[r].lbl; }) }, 'Unpin their labels'),
+          el('button', { onclick: () => change(() => { for (const r of selected.runs) state.runs[r].hide = true; }) }, 'Hide on the drawing'),
+          el('button', { onclick: () => change(() => { for (const r of selected.runs) delete state.runs[r].hide; }) }, 'Show on the drawing')));
       }
       p.append(el('div', { class: 'row-btns' }, el('button', { onclick: deleteSelected }, 'Delete them'), el('button', { onclick: () => { selected = {}; refresh(); } }, 'Deselect')));
       return;
@@ -745,6 +747,8 @@
       p.append(field('Length (blank: as drawn)', typeof r.L === 'number' ? r.L : '', (v) => change(() => { const L = P.parseLength(v); if (L > 0) r.L = L; else delete r.L; }), { placeholder: ftIn(P.runGeometry(state, id).plan + Math.abs(g.dz)) }));
       p.append(el('label', { class: 'f' }, el('span', null, 'Note over the label'), el('input', { value: r.note || '', list: 'notes', onchange: (ev) => change(() => { if (ev.target.value.trim()) r.note = ev.target.value.trim(); else delete r.note; }) })),
         el('datalist', { id: 'notes' }, ['Underground PVC'].map((n) => el('option', { value: n }))));
+      p.append(el('label', { class: 'c', title: 'Still sized and counted in every path; only its line and label stay off the overlay' },
+        el('input', { type: 'checkbox', id: 'runHide', checked: !!r.hide, onchange: (ev) => change(() => { if (ev.target.checked) r.hide = true; else delete r.hide; }) }), 'Hide on the drawing (a case\'s own take-off)'));
       const lockSel = (k, label) => pick(label, (r.lock || {})[k] || 0, [[0, 'Sized by the sheet'], ...sizeNames()], (v) => change(() => { r.lock = { ...(r.lock || {}), [k]: +v }; if (!r.lock.l && !r.lock.s) delete r.lock; }));
       p.append(lockSel('l', 'Liquid'), lockSel('s', 'Suction'));
       if (rr && res.ok) {
@@ -887,11 +891,11 @@
     for (const id of net.order) {
       const w = net.runs[id], rr = res.runs[id];
       t.append(el('tr', { class: `pick${selected.run === id ? ' sel' : ''}${rr.fl || rr.fs ? ' bad' : ''}`, onclick: () => { selected = { run: id }; tab('sel'); refresh(); } },
-        el('td', null, `${w.row + 1}${w.riser ? ' ↕' : ''}`), el('td', { class: 'r' }, String(P.feet(w.L))),
+        el('td', { title: state.runs[id].hide ? 'Hidden on the drawing' : null }, `${w.row + 1}${w.riser ? ' ↕' : ''}${state.runs[id].hide ? ' ◌' : ''}`), el('td', { class: 'r' }, String(P.feet(w.L))),
         el('td', { class: 'r' }, rr.kl ? P.sizeText(res.OD[rr.kl - 1]) : '–'), el('td', { class: 'r' }, rr.ks ? P.sizeText(res.OD[rr.ks - 1]) : '–'),
         el('td', { class: 'r' }, P.fmt(rr.dTl)), el('td', { class: 'r' }, P.fmt(rr.dTs)), el('td', { class: 'r' }, P.fmt(rr.vs))));
     }
-    p.append(t, el('div', { class: 'hint' }, `ΔT in ${u.dT}, velocity in ${u.v}; sizes are outside diameters, inches.`));
+    p.append(t, el('div', { class: 'hint' }, `ΔT in ${u.dT}, velocity in ${u.v}; sizes are outside diameters, inches; ◌ hidden on the drawing.`));
     p.append(el('h3', null, 'Evaporators'));
     const t2 = el('table', null, el('tr', null, el('th', null, 'Tag'), el('th', { class: 'r' }, 'ṁ'), el('th', { class: 'r' }, 'ΔT liq.'), el('th', { class: 'r' }, 'ΔT suc.'), el('th', { class: 'r' }, '+ lift')));
     for (const id of net.evaps) {

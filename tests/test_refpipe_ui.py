@@ -354,3 +354,17 @@ def test_with_snap_off_a_dragged_evaporator_goes_where_the_pointer_does(page):
     page.mouse.up()
     s = _wait_state(page, lambda s: s["nodes"][next(iter(s["evaps"].values()))["node"]]["y"] > e["y"] + 30)
     assert abs(s["nodes"][next(iter(s["evaps"].values()))["node"]]["x"] - bend[0] - 1.5) < 0.2
+
+
+def test_a_run_can_be_hidden_on_the_drawing_and_is_still_sized(page):
+    show(page, empty_sheet(page))
+    frame = opened(page)
+    to, s = _unit_evap_run(page, frame)
+    frame.locator("#drawing .label").first.wait_for()
+    page.mouse.click(*to(700, 500))                      # on the run's first leg
+    frame.locator("#runHide").check()
+    s = _wait_state(page, lambda s: next(iter(s["runs"].values())).get("hide") is True)
+    assert frame.locator("#drawing .label").count() == 0
+    assert "\n  L! = [" in value(page)                   # still in the sheet's lines
+    frame.locator("#tabs button[data-tab=res]").click()
+    frame.locator("#p-res td:has-text('◌')").wait_for()

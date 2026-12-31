@@ -134,7 +134,7 @@ Sizes the liquid and suction lines of distributed refrigeration systems (a compr
   - Del deletes; Ctrl+Z and Ctrl+Y undo and redo (while a run is being laid, Ctrl+Z takes back its last point). The undo history lasts while the plugin is open.
   - Ctrl + the wheel zooms; Space + drag or the middle button pans.
 - **Selected** has:
-  - for a run, its length (blank: as drawn), a note over its label (`Underground PVC`), and a size held for either line;
+  - for a run, its length (blank: as drawn), a note over its label (`Underground PVC`), a size held for either line, and **Hide on the drawing**: for a case's own take-off assembly, still sized and counted in every path but left off the overlay, with no label (faint and dotted in the editor, ◌ in Results; for a box selection, **Hide** or **Show on the drawing**);
   - for a node, its elevation;
   - for a unit, settings of its own;
   - for an evaporator, its tag and load.

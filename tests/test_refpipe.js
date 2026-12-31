@@ -114,6 +114,20 @@ function drawing(legs, loads = []) {
   }
 }
 
+// --- runs hidden on the drawing ---------------------------------------------------------------------
+{
+  const s = P.example(), net = P.analyze(s), last = net.order[5];
+  const res = P.results([{ name: 'k_l', mag: [[3], [2], [3], [3], [2], [2]], unit: '' }, { name: 'k_s', mag: [[7], [4], [6], [6], [4], [5]], unit: '' }], net);
+  const before = P.outputs(s, net);
+  s.runs[last].hide = true;
+  const net2 = P.analyze(s);
+  eq(P.outputs(s, net2), before, 'a hidden run is sized all the same');
+  eq(P.placeLabels(s, net2, res).map((it) => it.id).includes(last), false, 'but has no label');
+  const ov = P.overlay(s, net2, res).svg;
+  eq((ov.match(/<polyline/g) || []).length, 4, 'nor a line on the overlay (four of the five plan runs left)');
+  ok(P.draw(s, net2, {}).includes('stroke-dasharray="1 2.5"'), 'in the editor it is drawn faint and dotted, to pick');
+}
+
 // --- typed input, aids and snaps ----------------------------------------------------------------------
 {
   eq([P.parseLength("12'6\""), P.parseLength("12'-6 1/2\""), P.parseLength('150"'), P.parseLength('12'), P.parseLength('-10\'')], [12.5, 12 + 6.5 / 12, 12.5, 12, -10], 'lengths in ft and inches');
