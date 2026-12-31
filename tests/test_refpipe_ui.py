@@ -389,3 +389,27 @@ def test_a_riser_on_a_unit_or_an_evaporator_is_joined_at_its_top_and_shows_over_
     html = frame.locator("#drawing").inner_html()
     assert html.rindex("<circle class=\"run\"") > html.index("class=\"evap\"")   # drawn over the evaporator
     assert frame.locator("#drawing .label").evaluate_all("ls => ls.filter(l => l.textContent.startsWith('Vertical')).length") == 2
+
+
+def test_a_riser_waits_for_its_rise_and_is_not_left_a_bare_point(page):
+    show(page, empty_sheet(page))
+    frame = opened(page)
+    to = _screen(frame, {"page": {"w": 2592}})
+    frame.locator("button[data-tool=unit]").click(); page.mouse.click(*to(500, 500))
+    s0 = _wait_state(page, lambda s: len(s["units"]) == 1)
+    frame.locator("button[data-tool=riser]").click(); page.mouse.click(*to(700, 500))
+    assert frame.locator("#cmd.asking").count() == 1 and frame.locator("#cmdIn").input_value() == "10'"
+    frame.locator("button[data-tool=run]").click()     # gone on without typing it: nothing left behind, and said
+    assert "No riser was drawn" in frame.locator("#prompt").inner_text()
+    assert frame.locator("#cmd.asking").count() == 0
+    page.wait_for_timeout(300)
+    assert len(state(page)["nodes"]) == len(s0["nodes"])
+    frame.locator("button[data-tool=riser]").click(); page.mouse.click(*to(700, 500))
+    page.keyboard.press("Enter")                       # the last rise, as it is
+    s = _wait_state(page, lambda s: len(s["runs"]) == 1)
+    r = next(iter(s["runs"].values()))
+    assert {s["nodes"][r["a"]]["z"], s["nodes"][r["b"]]["z"]} == {0, 10}
+    frame.locator("button[data-tool=riser]").click(); page.mouse.click(*to(900, 500))
+    page.mouse.move(*to(950, 650)); page.keyboard.type("-4'"); page.keyboard.press("Enter")   # typed with the pointer on the plan
+    s = _wait_state(page, lambda s: len(s["runs"]) == 2)
+    assert sorted(n["z"] for n in s["nodes"].values()) == [-4, 0, 0, 0, 10]

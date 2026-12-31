@@ -536,17 +536,21 @@
       return;
     }
     if (tool === 'riser') {
+      dropAsk(askState && askState.dropMsg);
       const before = JSON.stringify(state);
       const node = nodeAt(a);
-      ask(`Rise from here, ft (+ up, − down; the node is at ${ftIn(state.nodes[node].z || 0)})`, (t) => {
+      redraw();
+      ask(`Riser: type its rise and press Enter (+ up, − down; the point is at ${ftIn(state.nodes[node].z || 0)})`, (t) => {
         const dz = P.parseLength(t);
-        if (!dz) { say('Type the rise, e.g. 10\' or -12\'6"', true); return false; }
+        if (!dz) { say('Type the rise, e.g. 10\' or -12\'6", and press Enter', true); return false; }
+        lastRise = t;
         const r = P.addRiser(state, node, dz);
         selected = { node: r.node };
         commit(before);
         say(`A riser of ${ftIn(dz)}: lay the next run from its end`);
         return true;
-      }, () => { state = P.normalize(JSON.parse(before)); refresh(); });
+      }, () => { state = P.normalize(JSON.parse(before)); refresh(); }, lastRise);
+      askState.dropMsg = 'No riser was drawn: click its point with the Riser tool, then type its rise and press Enter';
       return;
     }
     if (tool === 'unit' || tool === 'evap') {
@@ -589,33 +593,47 @@
     cancel();
     return true;
   }
-  function cancel() { draft = null; cursor = null; hover = null; tip(null); askState = null; prompt(PROMPTS[tool]); redraw(); }
+  function cancel() { draft = null; cursor = null; hover = null; tip(null); dropAsk(); prompt(PROMPTS[tool]); redraw(); }
 
   const PROMPTS = { select: 'Select: click a run, node, unit, evaporator or label, or drag a box on nothing; drag to move', run: 'Run: first point', riser: 'Riser: click a node or a run',
     unit: 'Unit: click where it stands', evap: 'Evaporator: click where it stands', measure: 'Measure: first point', calibrate: 'Scale: the first point of a known distance' };
   function setTool(t) {
-    tool = t; draft = null; cursor = null; hover = null; askState = null;
+    const dropped = askState && askState.dropMsg;
+    dropAsk();
+    tool = t; draft = null; cursor = null; hover = null;
     document.body.dataset.tool = t;
     for (const b of document.querySelectorAll('#tools button')) b.setAttribute('aria-pressed', String(b.dataset.tool === t));
     prompt(PROMPTS[t] || '');
     if (t === 'evap' && armed === null && state.unplaced.length) armed = 0;
     if (t === 'evap' && armed !== null && state.unplaced[armed]) prompt(`Evaporator: click where ${state.unplaced[armed].tag} stands`);
+    if (dropped) say(`${dropped} · ${PROMPTS[t] || ''}`, true);
     redraw();
   }
 
   // ---- the command line -------------------------------------------------------------------------
   const cmdIn = $('#cmdIn');
-  let askState = null;
+  let askState = null, lastRise = "10'";
   function prompt(t) { $('#prompt').textContent = t; }
   function say(t, bad) { $('#status').textContent = ''; prompt(t); $('#prompt').classList.toggle('err', !!bad); }
   // Ask for a line of text on the command line: `done(text)` returns true when it took it.
-  function ask(q, done, cancelled) { askState = { done, cancelled }; prompt(q); cmdIn.value = ''; cmdIn.focus(); }
+  // `preset` fills it in, selected, so Enter takes it as it is. The line is lit while it waits.
+  function ask(q, done, cancelled, preset = '') {
+    askState = { done, cancelled }; prompt(q); cmdIn.value = preset; $('#cmd').classList.add('asking');
+    // after the click that asked: its pointer would take the focus back to the plan
+    const grab = () => { if (askState) { cmdIn.focus(); cmdIn.select(); } };
+    grab(); setTimeout(grab, 0); addEventListener('pointerup', () => setTimeout(grab, 0), { once: true });
+  }
+  // Give up a question still waiting (another tool, another click): undo what it was for, and say so.
+  function dropAsk(why) {
+    const a = askState; askState = null; $('#cmd').classList.remove('asking');
+    if (a && a.cancelled) { a.cancelled(); if (why) say(why, true); }
+  }
   cmdIn.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape') { if (askState && askState.cancelled) askState.cancelled(); cancel(); cmdIn.blur(); return; }
+    if (ev.key === 'Escape') { dropAsk(); cancel(); cmdIn.blur(); return; }
     if (ev.key !== 'Enter') return;
     const t = cmdIn.value.trim();
     cmdIn.value = '';
-    if (askState) { const a = askState; if (a.done(t)) askState = null; return; }
+    if (askState) { const a = askState; if (a.done(t)) { askState = null; $('#cmd').classList.remove('asking'); } return; }
     if (tool === 'run' && draft) {
       if (!t) { finishRun(null); return; }
       const last = draft.pts[draft.pts.length - 1];
@@ -652,15 +670,16 @@
     if (typing && ev.target !== cmdIn) return;
     if (ev.key === ' ' && ev.target !== cmdIn) { space = true; document.body.dataset.pan = ''; ev.preventDefault(); return; }
     if (ev.key === 'Escape') {
-      if (askState && askState.cancelled) askState.cancelled();
+      dropAsk();
       if (tool === 'select' && !draft && (selected.nodes || Object.keys(selected).length)) { selected = {}; refresh(); return; }
       cancel(); if (tool !== 'select' && !draft) setTool('select'); return;
     }
+    if (ev.key === 'Enter' && askState && ev.target !== cmdIn) { ev.preventDefault(); cmdIn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); return; }
     if (ev.key === 'Enter' && tool === 'run' && draft && ev.target !== cmdIn) { finishRun(null); return; }
     if ((ev.key === 'Delete' || ev.key === 'Backspace') && ev.target !== cmdIn) { deleteSelected(); ev.preventDefault(); return; }
     if (ev.target === cmdIn) return;
     // typed input goes to the command line while a tool is in hand
-    if (draft && /^[\d@.\-'"<,]$/.test(ev.key)) { cmdIn.focus(); return; }
+    if ((draft || askState) && /^[\d@.\-'"<,+]$/.test(ev.key)) { if (askState && document.activeElement !== cmdIn) cmdIn.value = ''; cmdIn.focus(); return; }
     if (!ev.ctrlKey && !ev.metaKey && !ev.altKey && KEYS[ev.key.toLowerCase()]) setTool(KEYS[ev.key.toLowerCase()]);
   });
   document.addEventListener('keyup', (ev) => { if (ev.key === ' ') { space = false; delete document.body.dataset.pan; } if (ev.key === 'Shift') shift = false; });

@@ -63,6 +63,8 @@
   #cmd { display: flex; gap: 8px; align-items: center; padding: 4px 8px; border-top: 1px solid var(--rule); background: var(--paper-deep); font-size: 12px; }
   #cmd .prompt { color: var(--text-soft); white-space: nowrap; }
   #cmd input { flex: 1; min-width: 80px; }
+  #cmd.asking { background: var(--hl); }
+  #cmd.asking .prompt { color: var(--on-hl); font-weight: 600; }
   #cmd .status { color: var(--text-soft); font-family: var(--mono); white-space: nowrap; }
   #banners { position: absolute; top: 0; left: 0; right: 0; z-index: 3; pointer-events: none; }
   #banners > div { padding: 5px 10px; font-weight: 600; box-shadow: 0 2px 6px rgba(0, 0, 0, .35); pointer-events: auto; }
