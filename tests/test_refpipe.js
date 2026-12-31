@@ -119,18 +119,20 @@ function drawing(legs, loads = []) {
   }
 }
 
-// --- runs hidden on the drawing ---------------------------------------------------------------------
+// --- runs without a label (a case's own take-off) ------------------------------------------------------
 {
   const s = P.example(), net = P.analyze(s), last = net.order[5];
   const res = P.results([{ name: 'k_l', mag: [[3], [2], [3], [3], [2], [2]], unit: '' }, { name: 'k_s', mag: [[7], [4], [6], [6], [4], [5]], unit: '' }], net);
   const before = P.outputs(s, net);
-  s.runs[last].hide = true;
+  const lines = (svg) => (svg.match(/<polyline/g) || []).length;
+  const drawn = lines(P.overlay(s, net, res).svg);
+  s.runs[last].nolabel = true;
   const net2 = P.analyze(s);
-  eq(P.outputs(s, net2), before, 'a hidden run is sized all the same');
-  eq(P.placeLabels(s, net2, res).map((it) => it.id).includes(last), false, 'but has no label');
-  const ov = P.overlay(s, net2, res).svg;
-  eq((ov.match(/<polyline/g) || []).length, 4, 'nor a line on the overlay (four of the five plan runs left)');
-  ok(P.draw(s, net2, {}).includes('stroke-dasharray="1 2.5"'), 'in the editor it is drawn faint and dotted, to pick');
+  eq(P.outputs(s, net2), before, 'a run without a label is sized all the same');
+  eq(P.placeLabels(s, net2, res).map((it) => it.id).includes(last), false, 'and has no label');
+  eq(lines(P.overlay(s, net2, res).svg), drawn, 'every pipe still on the overlay');
+  ok(P.overlay(s, net2, res).svg.includes(P.path(s, last, s.runs[last].a).map((p) => p.map((v) => +v.toFixed(2)).join(',')).join(' ')), 'its pipe drawn');
+  eq(P.normalize({ ...s, runs: { r1: { a: 'n1', b: 'n2', pts: [], hide: true } } }).runs.r1, { a: 'n1', b: 'n2', pts: [], nolabel: true }, 'its old name carried over');
 }
 
 // --- typed input, aids and snaps ----------------------------------------------------------------------
