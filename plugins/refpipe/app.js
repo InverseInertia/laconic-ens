@@ -757,8 +757,8 @@
           el('tr', null, el('td', null, 'Size'), el('td', { class: 'r' }, rr.kl ? `${P.sizeText(res.OD[rr.kl - 1])}"` : '–'), el('td', { class: 'r' }, rr.ks ? `${P.sizeText(res.OD[rr.ks - 1])}"` : '–')),
           el('tr', null, el('td', null, `Drop, ${u.dT}`), el('td', { class: 'r' }, P.fmt(rr.dTl)), el('td', { class: 'r' }, P.fmt(rr.dTs))),
           el('tr', null, el('td', null, `Velocity, ${u.v}`), el('td', { class: 'r' }, P.fmt(rr.vl)), el('td', { class: 'r' }, P.fmt(rr.vs)))));
-        for (const t of P.flagText(rr.fl)) p.append(el('div', { class: 'hint err' }, `Liquid: ${t}`));
-        for (const t of P.flagText(rr.fs)) p.append(el('div', { class: 'hint err' }, `Suction: ${t}`));
+        for (const t of P.flagText(rr.fl, 'l')) p.append(el('div', { class: 'hint err' }, `Liquid: ${t}`));
+        for (const t of P.flagText(rr.fs, 's')) p.append(el('div', { class: 'hint err' }, `Suction: ${t}`));
       }
       const row = el('div', { class: 'row-btns' });
       if (r.lbl) row.append(el('button', { onclick: () => change(() => { delete r.lbl; }) }, 'Unpin label'));
@@ -797,7 +797,7 @@
         el('select', { onchange: (ev) => change(() => { e.Q = { v: e.Q ? e.Q.v : 0, u: ev.target.value }; }) }, Object.keys(P.LOADS).map((u) => el('option', { value: u, selected: e.Q && e.Q.u === u }, u))))));
       if (r && res.ok) {
         p.append(el('table', null, el('tr', null, el('td', null, `Mass flow, ${res.units.m}`), el('td', { class: 'r' }, P.fmt(r.m))),
-          el('tr', { class: r.ol ? 'bad' : '' }, el('td', null, 'Liquid path ΔT'), el('td', { class: 'r' }, P.fmt(r.pl))),
+          el('tr', null, el('td', null, 'Liquid path ΔT'), el('td', { class: 'r' }, P.fmt(r.pl))),
           el('tr', { class: r.os ? 'bad' : '' }, el('td', null, 'Suction path ΔT'), el('td', { class: 'r' }, P.fmt(r.ps))),
           el('tr', { class: r.flash ? 'bad' : '' }, el('td', null, 'Liquid loss with lift'), el('td', { class: 'r' }, P.fmt(r.liq)))));
         if (r.flash) p.append(el('div', { class: 'hint err' }, 'The liquid reaching it has lost its subcooling: it flashes before the valve'));
@@ -864,7 +864,7 @@
       const riser = key === 'vlr' || key === 'vsr';
       p.append(quantity(label, state.d[key], kind, (q) => change(() => { state.d[key] = q; }), riser, riser ? 'blank: as level runs' : ''));
     }
-    p.append(el('div', { class: 'hint' }, 'Budgets are the most saturation temperature a line may lose from its unit to any evaporator. A minimum velocity of 0 is none.'));
+    p.append(el('div', { class: 'hint' }, 'The liquid line is as small as its maximum velocity allows (the least charge); its losses and lift are checked against the subcooling. The suction budget is the most saturation temperature the suction may lose from its unit to any evaporator. A minimum velocity of 0 is none.'));
     p.append(el('h3', null, 'Labels and overlay'));
     p.append(el('label', { class: 'f' }, el('span', null, 'Colour'), el('input', { type: 'color', value: state.style.color, onchange: (ev) => change(() => { state.style.color = ev.target.value; }) })));
     p.append(field('Text height, pt', state.style.text, (v) => change(() => { const x = Number(v); if (x > 0) state.style.text = x; })));
@@ -887,20 +887,20 @@
     const u = res.units;
     p.append(el('h3', null, 'Runs'));
     const t = el('table', null, el('tr', null, el('th', null, '#'), el('th', { class: 'r' }, 'ft'), el('th', { class: 'r' }, 'Liq.'), el('th', { class: 'r' }, 'Suc.'),
-      el('th', { class: 'r' }, `ΔT liq.`), el('th', { class: 'r' }, `ΔT suc.`), el('th', { class: 'r' }, `v suc.`)));
+      el('th', { class: 'r' }, `ΔT liq.`), el('th', { class: 'r' }, `ΔT suc.`), el('th', { class: 'r' }, `v liq.`), el('th', { class: 'r' }, `v suc.`)));
     for (const id of net.order) {
       const w = net.runs[id], rr = res.runs[id];
       t.append(el('tr', { class: `pick${selected.run === id ? ' sel' : ''}${rr.fl || rr.fs ? ' bad' : ''}`, onclick: () => { selected = { run: id }; tab('sel'); refresh(); } },
         el('td', { title: state.runs[id].hide ? 'Hidden on the drawing' : null }, `${w.row + 1}${w.riser ? ' ↕' : ''}${state.runs[id].hide ? ' ◌' : ''}`), el('td', { class: 'r' }, String(P.feet(w.L))),
         el('td', { class: 'r' }, rr.kl ? P.sizeText(res.OD[rr.kl - 1]) : '–'), el('td', { class: 'r' }, rr.ks ? P.sizeText(res.OD[rr.ks - 1]) : '–'),
-        el('td', { class: 'r' }, P.fmt(rr.dTl)), el('td', { class: 'r' }, P.fmt(rr.dTs)), el('td', { class: 'r' }, P.fmt(rr.vs))));
+        el('td', { class: 'r' }, P.fmt(rr.dTl)), el('td', { class: 'r' }, P.fmt(rr.dTs)), el('td', { class: 'r' }, P.fmt(rr.vl)), el('td', { class: 'r' }, P.fmt(rr.vs))));
     }
     p.append(t, el('div', { class: 'hint' }, `ΔT in ${u.dT}, velocity in ${u.v}; sizes are outside diameters, inches; ◌ hidden on the drawing.`));
     p.append(el('h3', null, 'Evaporators'));
     const t2 = el('table', null, el('tr', null, el('th', null, 'Tag'), el('th', { class: 'r' }, 'ṁ'), el('th', { class: 'r' }, 'ΔT liq.'), el('th', { class: 'r' }, 'ΔT suc.'), el('th', { class: 'r' }, '+ lift')));
     for (const id of net.evaps) {
       const r = res.evaps[id];
-      t2.append(el('tr', { class: `pick${r.ol || r.os || r.flash ? ' bad' : ''}`, onclick: () => { selected = { evap: id }; tab('sel'); refresh(); } },
+      t2.append(el('tr', { class: `pick${r.os || r.flash ? ' bad' : ''}`, onclick: () => { selected = { evap: id }; tab('sel'); refresh(); } },
         el('td', null, P.evapName(state, id)), el('td', { class: 'r' }, P.fmt(r.m)), el('td', { class: 'r' }, P.fmt(r.pl)), el('td', { class: 'r' }, P.fmt(r.ps)), el('td', { class: 'r' }, P.fmt(r.liq))));
     }
     p.append(t2, el('div', { class: 'hint' }, `ṁ in ${u.m}. ΔT: the saturation temperature lost from the unit to the evaporator, in ${u.dT}; + lift: the liquid's, with the head of its risers, against its subcooling.`));
@@ -913,12 +913,11 @@
     if (res.ok) {
       for (const id of net.order) {
         const rr = res.runs[id], n = net.runs[id].row + 1;
-        for (const t of P.flagText(rr.fl)) items.push({ e: !!(rr.fl & 12), ref: { run: id }, msg: `Run ${n}, liquid: ${t}` });
-        for (const t of P.flagText(rr.fs)) items.push({ e: !!(rr.fs & 12), ref: { run: id }, msg: `Run ${n}, suction: ${t}` });
+        for (const [b, t] of P.FLAGS.filter(([b]) => rr.fl & b).map(([b]) => [b, P.flagText(b, 'l')[0]])) items.push({ e: !!(b & P.ERRORS), ref: { run: id }, msg: `Run ${n}, liquid: ${t}` });
+        for (const [b, t] of P.FLAGS.filter(([b]) => rr.fs & b).map(([b]) => [b, P.flagText(b, 's')[0]])) items.push({ e: !!(b & P.ERRORS), ref: { run: id }, msg: `Run ${n}, suction: ${t}` });
       }
       for (const id of net.evaps) {
         const r = res.evaps[id], n = P.evapName(state, id);
-        if (r.ol) items.push({ e: true, ref: { evap: id }, msg: `${n}: the liquid line loses more than its budget` });
         if (r.os) items.push({ e: true, ref: { evap: id }, msg: `${n}: the suction line loses more than its budget` });
         if (r.flash) items.push({ e: true, ref: { evap: id }, msg: `${n}: the liquid flashes before the valve (its losses and lift take its subcooling)` });
       }

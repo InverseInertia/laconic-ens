@@ -72,6 +72,8 @@ function drawing(legs, loads = []) {
   eq(out['SST!'], "[20 'degF]", 'temperatures one by one (offset units do not scale)');
   eq(out['ΔT_s!'], "[2] * 'delta_degF", 'budgets as differences');
   eq(out['v_sr!'], "[1000] * 'ft / 'min", 'velocities');
+  eq(out['v_lmax!'], "[300] * 'ft / 'min", 'the liquid line\'s maximum velocity, which sizes it');
+  eq('ΔT_l!' in out, false, 'and no liquid budget');
   s.units[Object.keys(s.units)[0]].o = { SST: { v: -7, u: 'degC' } };
   near(parseFloat(P.outputs(s, P.analyze(s))['SST!'].slice(1)), 19.4, 'a unit\'s own setting, converted', 1e-6);
   s.evaps[Object.keys(s.evaps)[0]].Q = { v: 3, u: 'MBH' };
@@ -99,6 +101,9 @@ function drawing(legs, loads = []) {
   eq(P.labelText(P.label(s, net, P.results([], net), net.order[0])), 'ft:30\' (?"- ?")', 'unsized');
   eq([P.feet(30), P.feet(30.0001), P.feet(18.5)], [30, 31, 19], 'feet round up');
   eq(P.flagText(3), ['under its minimum velocity', 'sized for oil return (the velocity wins over the budget)'], 'flags as text');
+  eq(P.flagText(4, 'l'), ['every size is faster than its maximum velocity'], 'no liquid size: none is slow enough');
+  eq(P.flagText(24, 'l'), ['its held size breaks a limit', 'faster than its maximum velocity: liquid hammer when a valve shuts'], 'liquid hammer');
+  eq(P.ERRORS & 1, 0, 'under a minimum velocity is a warning');
   const svg = P.labelSvg(P.label(s, net, res, net.order[0]), 0, 0, 6, '#d40000', 'stack');
   ok(svg.svg.includes('>1<') && svg.svg.includes('>8<') && svg.svg.includes('<line'), 'stacked fractions');
   ok(svg.w > 30 && svg.w < 50, `a label's width follows its text (${svg.w})`);

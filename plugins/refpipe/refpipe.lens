@@ -116,8 +116,9 @@ same(a, b) = heaviside(a - b) * heaviside(b - a)
 #   Q!, circ!      each evaporator's load, and its unit by number
 #   SST!, SCT!, SC!, SH!   each unit's saturated suction and condensing temperatures, liquid subcooling and
 #                  suction superheat
-#   ΔT_l!, ΔT_s!   each unit's budget: the most saturation temperature the liquid and the suction line may lose
-#                  from the unit to any of its evaporators
+#   v_lmax!        each unit's maximum liquid velocity: the liquid line is sized to it (liquid hammer)
+#   ΔT_s!          each unit's suction budget: the most saturation temperature the suction line may lose from
+#                  the unit to any of its evaporators
 #   v_l!, v_s!, v_lr!, v_sr!   each unit's minimum velocities: liquid and suction, in level runs and in risers
 #   fluid!         the refrigerant, by its number above
 #   sst_basis!, sct_basis!   the saturation basis of the SST and the SCT: 1 dew, 2 mid-point, 3 bubble
@@ -137,7 +138,7 @@ same(a, b) = heaviside(a - b) * heaviside(b - a)
   SCT! = [95 'degF]
   SC! = [5] * 'delta_degF
   SH! = [10] * 'delta_degF
-  ΔT_l! = [1] * 'delta_degF
+  v_lmax! = [300] * 'ft / 'min
   ΔT_s! = [2] * 'delta_degF
   v_l! = [0] * 'ft / 'min
   v_s! = [500] * 'ft / 'min
@@ -146,7 +147,7 @@ same(a, b) = heaviside(a - b) * heaviside(b - a)
   fluid! = 1
   sst_basis! = 1
   sct_basis! = 1
-  #@ state {"v":1,"fluid":1,"basis":{"sst":1,"sct":1},"d":{"SST":{"v":20,"u":"degF"},"SCT":{"v":95,"u":"degF"},"SC":{"v":5,"u":"delta_degF"},"SH":{"v":10,"u":"delta_degF"},"dTl":{"v":1,"u":"delta_degF"},"dTs":{"v":2,"u":"delta_degF"},"vl":{"v":0,"u":"ft/min"},"vs":{"v":500,"u":"ft/min"},"vlr":null,"vsr":{"v":1000,"u":"ft/min"}},"page":{"w":2592,"h":1728,"scale":8,"name":null,"key":null,"kind":null},"style":{"color":"#d40000","text":6,"lw":1.2,"frac":"stack","symbols":false},"show":{"sizes":true,"flags":true,"ids":false},"nodes":{"n1":{"x":600,"y":700,"z":0},"n2":{"x":870,"y":700,"z":0},"n3":{"x":870,"y":866.5,"z":0},"n4":{"x":1005,"y":565,"z":0},"n5":{"x":1005,"y":565,"z":-10},"n7":{"x":1005,"y":452.5,"z":-10},"n8":{"x":1203,"y":565,"z":-10}},"runs":{"r9":{"a":"n1","b":"n2","pts":[]},"r10":{"a":"n2","b":"n3","pts":[]},"r11":{"a":"n2","b":"n4","pts":[[870,565]]},"r6":{"a":"n4","b":"n5","pts":[]},"r12":{"a":"n5","b":"n7","pts":[]},"r13":{"a":"n5","b":"n8","pts":[]}},"units":{"u14":{"name":"CU-1","node":"n1","o":{}}},"evaps":{"e15":{"tag":"MT-1","node":"n3","Q":{"v":12400,"u":"BTU/h"}},"e16":{"tag":"MT-2","node":"n7","Q":{"v":8000,"u":"BTU/h"}},"e17":{"tag":"MT-3","node":"n8","Q":{"v":15500,"u":"BTU/h"}}},"unplaced":[],"seq":18}
+  #@ state {"v":1,"fluid":1,"basis":{"sst":1,"sct":1},"d":{"SST":{"v":20,"u":"degF"},"SCT":{"v":95,"u":"degF"},"SC":{"v":5,"u":"delta_degF"},"SH":{"v":10,"u":"delta_degF"},"vlx":{"v":300,"u":"ft/min"},"dTs":{"v":2,"u":"delta_degF"},"vl":{"v":0,"u":"ft/min"},"vs":{"v":500,"u":"ft/min"},"vlr":null,"vsr":{"v":1000,"u":"ft/min"}},"page":{"w":2592,"h":1728,"scale":8,"name":null,"key":null,"kind":null},"style":{"color":"#d40000","text":6,"lw":1.2,"frac":"stack","symbols":false},"show":{"sizes":true,"flags":true,"ids":false},"nodes":{"n1":{"x":600,"y":700,"z":0},"n2":{"x":870,"y":700,"z":0},"n3":{"x":870,"y":866.5,"z":0},"n4":{"x":1005,"y":565,"z":0},"n5":{"x":1005,"y":565,"z":-10},"n7":{"x":1005,"y":452.5,"z":-10},"n8":{"x":1203,"y":565,"z":-10}},"runs":{"r9":{"a":"n1","b":"n2","pts":[]},"r10":{"a":"n2","b":"n3","pts":[]},"r11":{"a":"n2","b":"n4","pts":[[870,565]]},"r6":{"a":"n4","b":"n5","pts":[]},"r12":{"a":"n5","b":"n7","pts":[]},"r13":{"a":"n5","b":"n8","pts":[]}},"units":{"u14":{"name":"CU-1","node":"n1","o":{}}},"evaps":{"e15":{"tag":"MT-1","node":"n3","Q":{"v":12400,"u":"BTU/h"}},"e16":{"tag":"MT-2","node":"n7","Q":{"v":8000,"u":"BTU/h"}},"e17":{"tag":"MT-3","node":"n8","Q":{"v":15500,"u":"BTU/h"}}},"unplaced":[],"seq":18}
 
 ## Sizing
 !short
@@ -186,25 +187,26 @@ M_m = m_r * one_K
 vl_m = .vel(M_m, D_m, pick(ρ_l!, rc!, 1) * one_K) -> 'ft / 'min
 vs_m = .vel(M_m, D_m, pick(ρ_s!, rc!, 1) * one_K) -> 'ft / 'min
 
-# Each run's share of its unit's budget, in proportion to its length over the longest path through it: the
-# shares along any path from a unit to an evaporator add up to no more than the budget, fittings included.
-share_l = pick(ΔT_l!, rc!, 1) .* L! ./ L_crit! -> 'delta_degF
+# The liquid line is as small as its velocity allows, for the least charge: the smallest size at or under the
+# unit's maximum liquid velocity (1 + the sizes faster than that; K_t + 1 when every size is). Its pressure
+# drop is not a limit of its own: with any lift it counts against the subcooling (flash, under Checks).
+kx_l = 1 + heaviside(vl_m - pick(v_lmax!, rc!, 1) * one_K - 0.01 'ft / 'min) * transpose(one_K)
+# Each run's share of its unit's suction budget, in proportion to its length over the longest path through it:
+# the shares along any path from a unit to an evaporator add up to no more than the budget, fittings included.
 share_s = pick(ΔT_s!, rc!, 1) .* L! ./ L_crit! -> 'delta_degF
 # The minimum velocity each run must keep: its unit's for a level run, or for a riser
 vmin_l = where(riser!, pick(v_lr!, rc!, 1), pick(v_l!, rc!, 1)) -> 'ft / 'min
 vmin_s = where(riser!, pick(v_sr!, rc!, 1), pick(v_s!, rc!, 1)) -> 'ft / 'min
-# k_b: the smallest size whose drop fits the share (1 + the sizes that do not; K_t + 1 when none does).
-# k_v: the largest size that keeps the minimum velocity (the sizes that do; 0 when none does).
-kb_l = 1 + heaviside(ΔTl_m - share_l * one_K) * transpose(one_K)
+# Suction: k_b, the smallest size whose drop fits the share (1 + the sizes that do not; K_t + 1 when none
+# does); k_v, the largest size that keeps the minimum velocity (the sizes that do; 0 when none does).
 kb_s = 1 + heaviside(ΔTs_m - share_s * one_K) * transpose(one_K)
-kv_l = heaviside(vl_m - vmin_l * one_K) * transpose(one_K)
 kv_s = heaviside(vs_m - vmin_s * one_K) * transpose(one_K)
 # Where the two cannot both be met, the budget wins, except in a riser the suction flows up: there the oil
 # has to be carried up, so the velocity wins and the extra drop counts against the path. A size held in the
 # plugin is taken as it is.
 up_s = riser! .* heaviside(dz! - 0.01 'ft)
 oil = up_s .* heaviside(kb_s - kv_s - 0.5)
-k_l = where(lock_l!, lock_l!, minimum(kb_l, K_t))
+k_l = where(lock_l!, lock_l!, minimum(kx_l, K_t))
 k_s = where(lock_s!, lock_s!, where(oil, maximum(kv_s, 1), minimum(kb_s, K_t)))
 
 # At the sizes chosen
@@ -218,11 +220,10 @@ OD_l = pick(OD_t, k_l, 1) -> 'in
 OD_s = pick(OD_t, k_s, 1) -> 'in
 
 ## Checks
-# Each evaporator's path from its unit: the saturation temperature lost along the liquid and the suction line,
-# against the unit's budget
+# Each evaporator's path from its unit: the saturation temperature lost along the liquid and the suction line
+# (the suction's against the unit's budget)
 ΔT_path_l = transpose(A) * ΔT_run_l -> 'delta_degF
 ΔT_path_s = transpose(A) * ΔT_run_s -> 'delta_degF
-over_l = heaviside(ΔT_path_l - pick(ΔT_l!, circ!, 1) - 0.001 'delta_degF)
 over_s = heaviside(ΔT_path_s - pick(ΔT_s!, circ!, 1) - 0.001 'delta_degF)
 # Flash gas: the liquid reaching each evaporator has lost its friction drop and the lift of any liquid riser on
 # the way; if that comes to the subcooling, the liquid starts to flash before the expansion valve.
@@ -230,16 +231,18 @@ over_s = heaviside(ΔT_path_s - pick(ΔT_s!, circ!, 1) - 0.001 'delta_degF)
 ΔT_liq = ΔT_path_l + transpose(A) * ΔT_lift -> 'delta_degF
 flash = heaviside(ΔT_liq - pick(SC!, circ!, 1))
 # Each run's flags, added: 1 under its minimum velocity, 2 a suction riser sized for oil return, 4 no size
-# meets its share of the budget, 8 a held size that breaks its share or its velocity
+# meets its limit (the suction's share of the budget, the liquid's maximum velocity), 8 a held size that breaks
+# a limit, 16 a liquid line faster than its maximum velocity (liquid hammer when a valve shuts)
+fast_l = heaviside(v_l - pick(v_lmax!, rc!, 1) - 0.01 'ft / 'min)
 slow_l = heaviside(vmin_l - v_l - 0.01 'ft / 'min)
 slow_s = heaviside(vmin_s - v_s - 0.01 'ft / 'min)
-held_l = minimum(lock_l!, 1) .* minimum(heaviside(ΔT_run_l - share_l - 0.001 'delta_degF) + slow_l, 1)
+held_l = minimum(lock_l!, 1) .* minimum(fast_l + slow_l, 1)
 held_s = minimum(lock_s!, 1) .* minimum(heaviside(ΔT_run_s - share_s - 0.001 'delta_degF) + slow_s, 1)
-flag_l = slow_l + 4 * heaviside(kb_l - K_t - 0.5) + 8 * held_l
+flag_l = slow_l + 4 * heaviside(kx_l - K_t - 0.5) + 8 * held_l + 16 * fast_l
 flag_s = slow_s + 2 * oil + 4 * heaviside(kb_s - K_t - 0.5) + 8 * held_s
 
 # Back to the drawing: the sizes (by number in the tube table, whose outside diameters are OD_t), each run's
 # drop and velocity in each line, each evaporator's paths, flash check and mass flow, the flags, and the
 # basis's error
 OD = OD_t -> 'in
-!pluginvar k_l, k_s, OD, ΔT_run_l, ΔT_run_s, v_l, v_s, ΔT_path_l, ΔT_path_s, over_l, over_s, ΔT_liq, flash, m_e, flag_l, flag_s, basis_err
+!pluginvar k_l, k_s, OD, ΔT_run_l, ΔT_run_s, v_l, v_s, ΔT_path_l, ΔT_path_s, over_s, ΔT_liq, flash, m_e, flag_l, flag_s, basis_err

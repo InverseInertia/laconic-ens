@@ -18,7 +18,7 @@
  *
  * The state the plugin keeps in its block's `#@ state` line:
  *
- *   {v: 1, fluid, basis: {sst, sct}, d: {SST, SCT, SC, SH, dTl, dTs, vl, vs, vlr, vsr}, page, style, show,
+ *   {v: 1, fluid, basis: {sst, sct}, d: {SST, SCT, SC, SH, vlx, dTs, vl, vs, vlr, vsr}, page, style, show,
  *    nodes, runs, units, evaps, unplaced, seq}
  *   fluid: the refrigerant, by its number in the sheet (`!pluginvar refrigerants: ...` names them)
  *   basis: the saturation basis of the SST and the SCT: 1 dew, 2 mid-point, 3 bubble
@@ -62,7 +62,7 @@
   // The settings each unit takes, from the drawing's unless it has its own: [key, label, kind, sheet name].
   const SETTINGS = [
     ['SST', 'SST', 'T', 'SST!'], ['SCT', 'SCT', 'T', 'SCT!'], ['SC', 'Subcooling', 'dT', 'SC!'], ['SH', 'Superheat', 'dT', 'SH!'],
-    ['dTl', 'Liquid budget, ΔT', 'dT', 'ΔT_l!'], ['dTs', 'Suction budget, ΔT', 'dT', 'ΔT_s!'],
+    ['vlx', 'Liquid max. velocity', 'v', 'v_lmax!'], ['dTs', 'Suction budget, ΔT', 'dT', 'ΔT_s!'],
     ['vl', 'Liquid min. velocity', 'v', 'v_l!'], ['vs', 'Suction min. velocity', 'v', 'v_s!'],
     ['vlr', 'Liquid riser min. velocity', 'v', 'v_lr!'], ['vsr', 'Suction riser min. velocity', 'v', 'v_sr!'],
   ];
@@ -81,7 +81,7 @@
       v: 1, fluid: 1, basis: { sst: 1, sct: 1 },
       d: {
         SST: { v: 20, u: 'degF' }, SCT: { v: 95, u: 'degF' }, SC: { v: 5, u: 'delta_degF' }, SH: { v: 10, u: 'delta_degF' },
-        dTl: { v: 1, u: 'delta_degF' }, dTs: { v: 2, u: 'delta_degF' },
+        vlx: { v: 300, u: 'ft/min' }, dTs: { v: 2, u: 'delta_degF' },
         vl: { v: 0, u: 'ft/min' }, vs: { v: 500, u: 'ft/min' }, vlr: null, vsr: { v: 1000, u: 'ft/min' },
       },
       page: { w: 36 * PT, h: 24 * PT, scale: 8, name: null, key: null, kind: null },
@@ -353,7 +353,7 @@
     const R = net.order.length, E = net.evaps.length;
     const out = { OD: od && od.unit === 'in' ? od.vals : ACR, refrigerants: names ? names.names : null, runs: {}, evaps: {}, stale: false, ok: false };
     const per = { k_l: vec('k_l', R), k_s: vec('k_s', R), dTl: vec('ΔT_run_l', R), dTs: vec('ΔT_run_s', R), vl: vec('v_l', R), vs: vec('v_s', R), fl: vec('flag_l', R), fs: vec('flag_s', R) };
-    const pe = { pl: vec('ΔT_path_l', E), ps: vec('ΔT_path_s', E), ol: vec('over_l', E), os: vec('over_s', E), liq: vec('ΔT_liq', E), flash: vec('flash', E), m: vec('m_e', E) };
+    const pe = { pl: vec('ΔT_path_l', E), ps: vec('ΔT_path_s', E), os: vec('over_s', E), liq: vec('ΔT_liq', E), flash: vec('flash', E), m: vec('m_e', E) };
     out.ok = !!(R && per.k_l && per.k_s);
     out.stale = Object.values(per).concat(Object.values(pe)).some((v) => v && v.stale);
     out.units = { dT: (per.dTl && per.dTl.unit) || '', v: (per.vl && per.vl.unit) || '', m: (pe.m && pe.m.unit) || '' };
@@ -363,15 +363,19 @@
     });
     net.evaps.forEach((id, j) => {
       const g = (v) => (v ? v.vals[j] : null);
-      out.evaps[id] = { pl: g(pe.pl), ps: g(pe.ps), ol: g(pe.ol) | 0, os: g(pe.os) | 0, liq: g(pe.liq), flash: g(pe.flash) | 0, m: g(pe.m) };
+      out.evaps[id] = { pl: g(pe.pl), ps: g(pe.ps), os: g(pe.os) | 0, liq: g(pe.liq), flash: g(pe.flash) | 0, m: g(pe.m) };
     });
     const be = get('basis_err');
     out.basisErr = be ? flatten(be.mag)[0] : null;
     return out;
   }
   // What a run's flags say: [text, ...].
-  const FLAGS = [[1, 'under its minimum velocity'], [2, 'sized for oil return (the velocity wins over the budget)'], [4, 'no size meets its share of the budget'], [8, 'its held size breaks a limit']];
-  const flagText = (f) => FLAGS.filter(([b]) => f & b).map(([, t]) => t);
+  // What a run's flags say, for its liquid (line 'l') or suction ('s') line: [text, ...]. 4, 8 and 16 are errors.
+  const FLAGS = [[1, 'under its minimum velocity'], [2, 'sized for oil return (the velocity wins over the budget)'], [4, 'no size meets its share of the budget'], [8, 'its held size breaks a limit'],
+    [16, 'faster than its maximum velocity: liquid hammer when a valve shuts']];
+  const FLAG_L4 = 'every size is faster than its maximum velocity';
+  const flagText = (f, line) => FLAGS.filter(([b]) => f & b).map(([b, t]) => (b === 4 && line === 'l' ? FLAG_L4 : t));
+  const ERRORS = 4 | 8 | 16;
 
   // ---- labels -----------------------------------------------------------------------------------
   // A size by its outside diameter in inches: {whole, num, den}, to the sixteenth.
@@ -669,7 +673,7 @@
     const r = symR(state), hide = state.show.equip === false;
     const mark = (kind, id, p, c) => `<g class="${kind}" data-${kind}="${esc(id)}"><circle cx="${f2(p.x)}" cy="${f2(p.y)}" r="3" fill="transparent"/>`
       + `<path d="M${f2(p.x - 1.5)},${f2(p.y - 1.5)}L${f2(p.x + 1.5)},${f2(p.y + 1.5)}M${f2(p.x + 1.5)},${f2(p.y - 1.5)}L${f2(p.x - 1.5)},${f2(p.y + 1.5)}" stroke="${esc(c)}" stroke-width="0.6"/></g>`;
-    const evapFlag = (e) => res && res.evaps[e] && (res.evaps[e].ol || res.evaps[e].os || res.evaps[e].flash);
+    const evapFlag = (e) => res && res.evaps[e] && (res.evaps[e].os || res.evaps[e].flash);
     for (const u of byAge(state.units)) {
       const p = state.nodes[state.units[u].node];
       if (!p) continue;
@@ -1085,7 +1089,7 @@
   }
 
   const api = { PT, FITTINGS, BASES, ACR, SETTINGS, UNITS, UNIT_LABEL, LOADS, blank, normalize, byAge, path, planLength, runGeometry, runLength, analyze,
-    unitName, evapName, load, setting, outputs, flatten, results, FLAGS, flagText, fraction, sizeText, feet, label, labelText, labelSvg, anchor, layout,
+    unitName, evapName, load, setting, outputs, flatten, results, FLAGS, ERRORS, flagText, fraction, sizeText, feet, label, labelText, labelSvg, anchor, layout,
     placeLabels, leaderSvg, overlay, draw, fmt, fmtLoad, parseLength, typedPoint, constrain, nearestOn, snap, track, route, addNode, addRun, splitRun, splitAtBend,
     deleteNode, deleteRun, prune, mergeAt, addRiser, placeUnit, placeEvap, moveNode, boxSelect, moveSet, deleteSet, loadUnit, parseLoads, mergeLoads, example, num, ftPerPt, symR };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

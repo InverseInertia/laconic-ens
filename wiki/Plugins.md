@@ -143,7 +143,8 @@ Sizes the liquid and suction lines of distributed refrigeration systems (a compr
 
 **Settings.** The refrigerant is the drawing's. **SST basis** and **SCT basis** say what point of a blend's glide the saturation temperatures mean: dew (the default), mid-point or bubble. Every unit takes these settings unless it has its own:
 - SST, SCT, subcooling and superheat;
-- the **liquid** and **suction budgets**: the most saturation temperature the line may lose from the unit to any evaporator;
+- the **liquid maximum velocity** (300 ft/min by default), which sizes the liquid line;
+- the **suction budget**: the most saturation temperature the suction line may lose from the unit to any evaporator;
 - the minimum liquid and suction velocities, and the minimum velocities in risers (blank: as level runs).
 
 **Units and evaporators on screen.** **Labels and overlay** → **Unit and evaporator symbols** sets their size in points across (12 by default), to suit a crowded plan. **View → Units and evaporators** hides them on screen, leaving a small cross at each to pick and snap to. Whether they go on the overlay is a setting of its own.
@@ -155,12 +156,16 @@ Sizes the liquid and suction lines of distributed refrigeration systems (a compr
 - a tee counts as a run or a branch, by the angles of the runs meeting it;
 - each fitting is taken as an equivalent length (CDA tables 13.7.1 and 13.7.2). Valve losses are not counted yet.
 
-Each run gets its share of the budget in proportion to its length over the longest path through it. That keeps every path within the budget, fittings included. The pressure drop is converted to a saturation temperature drop on the dew line (suction) or the bubble line (liquid). A run takes the smallest size within its share that also keeps the minimum velocity. Where no size does both:
-- the budget wins;
-- except on suction risers with the flow going up, where the velocity wins, for oil return (flag 2).
-A held size is kept, and flagged if it breaks a limit.
+**The liquid line** is made as small as it can be, for the least refrigerant charge: each run takes the smallest size whose velocity is at or under the unit's liquid maximum velocity. Its pressure drop is not a limit of its own. It is checked, with the lift, against the subcooling, and there are two errors:
+- **Flashing**: an evaporator's liquid loses its friction drop (converted on the bubble line) and the head of every liquid riser on the way up to it. If that comes to its subcooling, the liquid flashes before the valve. Fix it with more subcooling, a larger held size on the worst runs, or a slower maximum velocity.
+- **Liquid hammer** (flag 16): a run faster than the maximum velocity. Only a held size, or a flow no tube is slow enough for (flag 4), can make one.
+A liquid run under its minimum velocity, if one is set, is a warning.
 
-Liquid lift is not in the sizing. Each evaporator's liquid loss with the head of its risers is checked against its subcooling, and flagged when the liquid flashes before the valve.
+**The suction line**: each run gets its share of the budget in proportion to its length over the longest path through it. That keeps every path within the budget, fittings included. The pressure drop is converted to a saturation temperature drop on the dew line. A run takes the smallest size within its share that also keeps the minimum velocity. Where no size does both:
+- the budget wins (flag 1, a warning);
+- except on risers with the flow going up, where the velocity wins, for oil return (flag 2).
+
+A held size is kept, and flagged (8, an error) if it breaks a limit.
 
 | Line | What it is |
 |---|---|
@@ -171,7 +176,7 @@ Liquid lift is not in the sizing. Each evaporator's liquid loss with the head of
 | `lock_l!`, `lock_s!` | a size held for each run (its number in the tube table), 0 for none |
 | `rc!`, `circ!` | each run's and each evaporator's unit |
 | `Q!` | each evaporator's load |
-| `SST!` … `v_sr!` | each unit's settings |
+| `SST!` … `v_sr!` | each unit's settings, `v_lmax!` the liquid maximum velocity among them |
 | `fluid!`, `sst_basis!`, `sct_basis!` | the refrigerant by number, and the bases (1 dew, 2 mid-point, 3 bubble) |
 
 The sheet sends back each run's sizes (`k_l`, `k_s`), drops and velocities and flags; each evaporator's mass flow, path losses and flash check; and the tube table. **Results** lists them, and **Check** lists the drawing's errors and the flags (click one to select it).

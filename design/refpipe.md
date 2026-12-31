@@ -392,6 +392,7 @@ runs with no size, locks that break a budget. Each item selects its run or evapo
 - SVG and PDF import are required, and shown to work in the sandbox.
 - The refrigerant is per drawing (`fluid!`); the other settings can be per unit.
 - Liquid lift is a flash check against subcooling, not a sizing limit.
+- Liquid lines are sized to a maximum velocity (default 300 ft/min), the smallest size at or under it, to minimise charge; there is no liquid ΔT budget. Flashing (losses and lift against subcooling) and liquid hammer (over the maximum, from a held size) are errors. The Selection rule above now applies to suction only.
 - Fitting data from the CDA *Copper Tube Handbook*, not Crane.
 
 ## Open questions
