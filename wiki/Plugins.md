@@ -119,7 +119,7 @@ Sizes the liquid and suction lines of distributed refrigeration systems (a compr
   - a length along the pointer's direction (`12'6"`, `40.5`, `3.2m`);
   - `@dx,dy` in ft;
   - `@L<angle` in degrees anticlockwise from east.
-- **Riser** (R): click a node or a run and type its rise (`10'`, `-12'6"`). A riser is a run between two nodes at the same point and different elevations, drawn as a circle. Lay the next run from its end.
+- **Riser** (R): click a node or a run and type its rise (`10'`, `-12'6"`). A riser is a run between two nodes at the same point and different elevations, drawn as a circle, over a unit's or evaporator's symbol. Lay the next run from its end: on a unit or an evaporator with a riser, a run snaps to the riser's end at the elevation it is drawn at (to start, the riser's far end), not to the equipment at its foot.
 - **Unit** (U) and **Evap.** (E): place a compressor unit or an evaporator. An evaporator from the **Loads** list keeps its tag and load.
 - **Measure** (M): the distance between two points, at the drawing's scale.
 - **Aids**:

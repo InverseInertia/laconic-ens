@@ -611,10 +611,11 @@
     const labels = opts.labels || placeLabels(state, net, res, { prev: opts.prev, effort: opts.effort });
     const plan = net.order.filter((id) => !net.runs[id].riser), risers = net.order.filter((id) => net.runs[id].riser);
     const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${f2(w)}pt" height="${f2(h)}pt" viewBox="0 0 ${f2(w)} ${f2(h)}">`,
-      `<g id="runs">${runsSvg(state, plan, color, lw)}</g>`, `<g id="risers">${runsSvg(state, risers, color, lw * 0.8)}</g>`,
+      `<g id="runs">${runsSvg(state, plan, color, lw)}</g>`,
       `<g id="leaders">${labels.map((it) => leaderSvg(it.lead, color, fs, lw * 0.5)).join('')}</g>`,
       `<g id="labels">${labels.map((it) => it.svg).join('')}</g>`];
     if (state.style.symbols) out.push(`<g id="equipment">${symbolsSvg(state, color, fs)}</g>`);
+    out.push(`<g id="risers">${runsSvg(state, risers, color, lw * 0.8)}</g>`);   // over the equipment: a riser at a unit or an evaporator shows
     out.push('</svg>');
     return { svg: out.join(''), w, h };
   }
@@ -690,6 +691,8 @@
       out.push(`<path class="evap" data-evap="${esc(e)}" d="M${f2(p.x - r)},${f2(p.y)} L${f2(p.x)},${f2(p.y - r)} L${f2(p.x + r)},${f2(p.y)} L${f2(p.x)},${f2(p.y + r)} Z" fill="${esc(th.paper)}" fill-opacity="0.6" stroke="${esc(c)}" stroke-width="${f2(Math.min(1.2, r * 0.2))}"/>`,
         `<text x="${f2(p.x + r * 1.3)}" y="${f2(p.y + r * 1.1 + fs * 0.75)}" font-size="${f2(fs)}" fill="${esc(c)}" pointer-events="none">${esc(evapName(state, e))}${state.evaps[e].Q ? ' · ' + esc(fmtLoad(state.evaps[e].Q)) : ''}</text>`);
     }
+    // a riser at a unit or an evaporator: its circle again over the symbol, to be seen and picked
+    out.push(runsSvg(state, ids.filter((id) => net.runs[id] && net.runs[id].riser && (special.has(state.runs[id].a) || special.has(state.runs[id].b))), color, lw, 'run'));
     if (opts.labels) {
       out.push(`<g class="labels">${opts.labels.map((it) => leaderSvg(it.lead, color, fs, lw * 0.5)).join('')}`);
       for (const it of opts.labels) out.push(`<g class="label" data-label="${esc(it.id)}">${it.svg}<rect x="${f2(it.x)}" y="${f2(it.y)}" width="${f2(it.w)}" height="${f2(it.h)}" fill="transparent"/></g>`);

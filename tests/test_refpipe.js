@@ -119,6 +119,14 @@ function drawing(legs, loads = []) {
   }
 }
 
+// --- risers on the overlay go over the equipment --------------------------------------------------------
+{
+  const s = P.example(); s.style.symbols = true;
+  const net = P.analyze(s), ov = P.overlay(s, net, null).svg;
+  ok(ov.indexOf('<g id="risers">') > ov.indexOf('<g id="equipment">'), 'a riser at a unit or an evaporator is not covered by its symbol');
+  ok(/<g id="risers"><circle/.test(ov), 'and the example has one');
+}
+
 // --- runs without a label (a case's own take-off) ------------------------------------------------------
 {
   const s = P.example(), net = P.analyze(s), last = net.order[5];

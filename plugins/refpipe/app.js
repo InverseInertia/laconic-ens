@@ -289,6 +289,15 @@
         const n = state.nodes[x.node];
         if (n && Math.abs(n.x - p[0]) <= r && Math.abs(n.y - p[1]) <= r && (!s || Math.hypot(n.x - p[0], n.y - p[1]) < Math.hypot(s.pt[0] - p[0], s.pt[1] - p[1]))) s = { pt: [n.x, n.y], kind: 'node', node: x.node };
       }
+      // a riser on it: the stacked end the run goes on from (at the elevation being drawn at, else the newest,
+      // the riser's far end), not the equipment at its foot; the riser tool keeps the equipment's own node
+      if (s && tool !== 'riser') {
+        const stack = Object.keys(state.nodes).filter((id) => { const n = state.nodes[id]; return Math.abs(n.x - s.pt[0]) < 1e-6 && Math.abs(n.y - s.pt[1]) < 1e-6; });
+        if (stack.length > 1) {
+          const at = draft && draft.z !== undefined ? stack.find((id) => Math.abs((state.nodes[id].z || 0) - draft.z) < 1e-6) : null;
+          s.node = at || stack[stack.length - 1];
+        }
+      }
       if (!s) s = P.snap(state, p, tol(), { from, z: draft ? draft.z : undefined });
     }
     if (s) {

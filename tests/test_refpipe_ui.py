@@ -368,3 +368,24 @@ def test_a_runs_label_can_be_left_off_and_its_pipe_stays(page):
     assert "\n  L! = [" in value(page)                   # still in the sheet's lines
     frame.locator("#tabs button[data-tab=res]").click()
     frame.locator("#p-res td:has-text('◌')").wait_for()
+
+
+def test_a_riser_on_a_unit_or_an_evaporator_is_joined_at_its_top_and_shows_over_the_symbol(page):
+    show(page, empty_sheet(page))
+    frame = opened(page)
+    to = _screen(frame, {"page": {"w": 2592}})
+    frame.locator("button[data-tool=unit]").click(); page.mouse.click(*to(500, 500))
+    frame.locator("button[data-tool=evap]").click(); page.mouse.click(*to(900, 500))
+    for x in (500, 900):                                 # up 12 ft from each
+        frame.locator("button[data-tool=riser]").click(); page.mouse.click(*to(x, 500))
+        frame.locator("#cmdIn").fill("12'"); frame.locator("#cmdIn").press("Enter")
+    frame.locator("button[data-tool=run]").click()
+    page.mouse.click(*to(500, 500)); page.mouse.move(*to(900, 500)); page.mouse.click(*to(900, 500))
+    s = _wait_state(page, lambda s: len(s["runs"]) == 3)
+    level = [r for r in s["runs"].values() if s["nodes"][r["a"]]["x"] != s["nodes"][r["b"]]["x"]][0]
+    assert s["nodes"][level["a"]]["z"] == 12 and s["nodes"][level["b"]]["z"] == 12   # the risers' tops, not the equipment
+    frame.locator("#tabs button[data-tab=check]").click()
+    assert "open end" not in frame.locator("#p-check").inner_text()
+    html = frame.locator("#drawing").inner_html()
+    assert html.rindex("<circle class=\"run\"") > html.index("class=\"evap\"")   # drawn over the evaporator
+    assert frame.locator("#drawing .label").evaluate_all("ls => ls.filter(l => l.textContent.startsWith('Vertical')).length") == 2
