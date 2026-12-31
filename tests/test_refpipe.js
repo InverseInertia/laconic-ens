@@ -141,6 +141,25 @@ function drawing(legs, loads = []) {
   eq(P.snap(d, at([5, 0]), 4, { from: at([5, 10]) }).kind, 'perp', 'the foot of a perpendicular');
 }
 
+// --- routing and tracking ---------------------------------------------------------------------------
+{
+  eq(P.route([0, 0], [100, 50]), [[100, 0]], 'square to the evaporator: the longer leg first');
+  eq(P.route([0, 0], [100, 50], { flip: true }), [[0, 50]], 'Tab takes the other bend');
+  eq(P.route([0, 0], [100, 50], { prev: [0, 10] }), [[0, 50]], 'going on the way the run already goes');
+  eq(P.route([0, 0], [100, 50], { prev: [0, -10] }), [[100, 0]], 'but not back on itself');
+  eq(P.route([0, 0], [100, 0]), [], 'lined up already: no bend');
+  const r = P.route([0, 0], [100, 100], { base: 45 });
+  eq(r, [], 'square to a drawing angle of 45°, a diagonal is lined up');
+  const r2 = P.route([0, 0], [100, 0], { base: 30 })[0];
+  near(Math.atan2(r2[1], r2[0]) * 180 / Math.PI, 30, 'and the bend is on its axes', 1e-9);
+  const t = P.track([100, 52], 5, { points: [[0, 50]], from: [100, 0], ortho: true });
+  eq([t.pt, t.cross], [[100, 50], true], 'tracking: the run\'s ray crosses the evaporator\'s level');
+  eq(P.track([60, 47], 5, { points: [[0, 50]], ortho: true }).pt, [60, 50], 'one alignment: onto it');
+  eq(P.track([60, 30], 5, { points: [[0, 50]], ortho: true }), null, 'none near');
+  const pp = P.track([50, 52], 5, { points: [[0, 0]], inc: 45 }).pt;
+  near(pp[0], 51, 'polar directions too', 1e-9); near(pp[1], 51, 'on the 45° line', 1e-9);
+}
+
 // --- editing ------------------------------------------------------------------------------------------
 {
   const s = drawing([[[20, 0], [20, 20]]]);
@@ -189,6 +208,7 @@ function drawing(legs, loads = []) {
   const back = P.normalize(JSON.parse(JSON.stringify(s)));
   eq(P.outputs(back, P.analyze(back)), P.outputs(s, P.analyze(s)), 'the state round-trips');
   eq(P.normalize(null), P.blank(), 'nothing is a blank drawing');
+  eq('by' in P.normalize({ ...P.example(), by: '1.0.0' }), false, 'the version LENS stamps is not part of the drawing (or undo would see it)');
   const fresh = P.normalize({ nodes: { n7: { x: 0, y: 0 } } });
   ok(fresh.seq > 7, 'new ids never reuse old ones');
 }

@@ -16,7 +16,8 @@
   let state = P.blank(), net = P.analyze(state), inputs = [], res = P.results([], net), overridden = [], drift = null;
   let tool = 'select', selected = {}, zoom = 1, theme = {};
   let past = [], future = [], writeTimer = 0, previewTimer = 0, posted = 0, heard = false, drag = null, pan = null, space = false;
-  const aids = { osnap: true, ortho: false, polar: true, inc: 45, base: 0 };
+  const aids = { osnap: true, ortho: false, polar: true, track: true, route: true, inc: 45, base: 0 };
+  let flip = false, fitted = false, lastP = null;
   // the tool's work in progress: a run being laid ({pts, start, z}), a measure or a scale's first point,
   // a riser's node waiting for its rise
   let draft = null, hover = null, cursor = null, lastLabels = {}, labels = [];
@@ -128,9 +129,12 @@
   function draftSvg() {
     const out = [], hi = '#e08a00', k = 1 / zoom;
     if (draft && draft.pts && draft.pts.length) {
-      const pts = cursor ? [...draft.pts, cursor] : draft.pts;
+      const pts = cursor ? [...draft.pts, ...((hover && hover.bend) || []), cursor] : draft.pts;
       out.push(`<polyline points="${pts.map((p) => p.join(',')).join(' ')}" fill="none" stroke="${hi}" stroke-width="${1.5 * k}" stroke-dasharray="${4 * k} ${3 * k}"/>`);
     }
+    if (hover && hover.track) for (const [x1, y1, x2, y2] of hover.track.lines)
+      out.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#2e9d4f" stroke-width="${k}" stroke-dasharray="${2 * k} ${3 * k}"/>`);
+    if (hover && hover.track && hover.track.cross) { const [x, y] = hover.track.pt, s = 4 * k; out.push(`<path d="M${x - s},${y - s}L${x + s},${y + s}M${x + s},${y - s}L${x - s},${y + s}" stroke="#2e9d4f" stroke-width="${1.5 * k}"/>`); }
     if (hover && hover.snap) {
       const [x, y] = hover.snap.pt, s = 5 * k;
       const shape = { node: `<rect x="${x - s}" y="${y - s}" width="${2 * s}" height="${2 * s}"`, end: `<rect x="${x - s}" y="${y - s}" width="${2 * s}" height="${2 * s}"`,
@@ -142,6 +146,8 @@
   }
   function fit() {
     const r = view.getBoundingClientRect();
+    if (r.width < 50 || r.height < 50) return;   // not laid out yet: the resize observer fits it then
+    fitted = true;
     zoom = Math.max(0.05, Math.min(8, Math.min((r.width - 20) / state.page.w, (r.height - 20) / state.page.h)));
     redraw(); showRef();
   }
@@ -261,10 +267,40 @@
     return null;
   }
   // The point a click means with the aids on: snapped, else held to ortho or polar from the last point.
+  // With Route on, a run ending on a node, a unit, an evaporator or a run goes there square to the drawing,
+  // with the one bend it needs (Tab takes the other). Tracking lines up the pointer with the units,
+  // evaporators and nodes along the ortho or polar directions, so a bend can be square to where it is going.
   function aim(p) {
     const from = draft && draft.pts && draft.pts.length ? draft.pts[draft.pts.length - 1] : null;
-    const s = aids.osnap ? P.snap(state, p, tol(), { from, z: draft ? draft.z : undefined }) : null;
-    if (s) return { pt: s.pt, snap: s };
+    let s = null;
+    if (aids.osnap) {
+      // a unit or an evaporator snaps from anywhere on its symbol
+      const r = state.style.text + tol();
+      for (const x of [...Object.values(state.units), ...Object.values(state.evaps)]) {
+        const n = state.nodes[x.node];
+        if (n && Math.abs(n.x - p[0]) <= r && Math.abs(n.y - p[1]) <= r && (!s || Math.hypot(n.x - p[0], n.y - p[1]) < Math.hypot(s.pt[0] - p[0], s.pt[1] - p[1]))) s = { pt: [n.x, n.y], kind: 'node', node: x.node };
+      }
+      if (!s) s = P.snap(state, p, tol(), { from, z: draft ? draft.z : undefined });
+    }
+    if (s) {
+      const out = { pt: s.pt, snap: s };
+      if (tool === 'run' && from && aids.route && (s.node || s.run)) {
+        const prev = draft.pts.length > 1 ? [from[0] - draft.pts[draft.pts.length - 2][0], from[1] - draft.pts[draft.pts.length - 2][1]] : null;
+        out.bend = P.route(from, s.pt, { base: aids.base, prev, flip });
+      }
+      return out;
+    }
+    if (aids.track && (aids.ortho || aids.polar)) {
+      const points = [];
+      for (const n of Object.values(state.nodes)) points.push([n.x, n.y]);
+      if (draft && draft.pts) points.push(...draft.pts.slice(0, -1));
+      const t = P.track(p, tol(), { points, from: aids.ortho || aids.polar ? from : null, base: aids.base, ortho: aids.ortho, inc: aids.inc });
+      if (t && (!from || t.cross || t.lines.length)) {
+        // with a last point and only one alignment, still hold the pointer to the run's own direction
+        if (from && !t.cross) { const q = P.constrain(from, p, { ortho: aids.ortho, polar: aids.polar, inc: aids.inc, base: aids.base }); if (q !== p) return { pt: q, snap: null }; }
+        return { pt: t.pt, snap: null, track: t };
+      }
+    }
     return { pt: P.constrain(from, p, { ortho: aids.ortho, polar: aids.polar, inc: aids.inc, base: aids.base }), snap: null };
   }
 
@@ -306,6 +342,7 @@
       return;
     }
     if (tool === 'select') { hover = null; tip(null); return; }
+    lastP = p;
     const a = aim(p);
     hover = a; cursor = a.pt;
     redraw();
@@ -371,8 +408,11 @@
         const z = a.snap && a.snap.node ? state.nodes[a.snap.node].z || 0 : 0;
         draft = { pts: [a.pt], start: a, z };
         prompt('Run: next point, or type a length, @dx,dy or @L<angle · Enter or double-click to end');
-      } else if (a.snap && (a.snap.node || a.snap.run) && draft.pts.length >= 1 && Math.hypot(a.pt[0] - draft.pts[draft.pts.length - 1][0], a.pt[1] - draft.pts[draft.pts.length - 1][1]) > 1e-6) finishRun(a);
-      else { draft.pts.push(a.pt); }
+      } else if (a.snap && (a.snap.node || a.snap.run) && draft.pts.length >= 1 && Math.hypot(a.pt[0] - draft.pts[draft.pts.length - 1][0], a.pt[1] - draft.pts[draft.pts.length - 1][1]) > 1e-6) {
+        if (a.bend) draft.pts.push(...a.bend);
+        finishRun(a);
+      } else { draft.pts.push(a.pt); }
+      flip = false;
       redraw();
       return;
     }
@@ -442,6 +482,13 @@
     commit(before);
     prompt('Run: first point');
   }
+  // Ctrl+Z while a run is being laid takes back its last point
+  function unclick() {
+    if (!draft || !draft.pts) return false;
+    if (draft.pts.length > 1) { draft.pts.pop(); flip = false; redraw(); return true; }
+    cancel();
+    return true;
+  }
   function cancel() { draft = null; cursor = null; hover = null; tip(null); askState = null; prompt(PROMPTS[tool]); redraw(); }
 
   const PROMPTS = { select: 'Select: click a run, node, unit, evaporator or label; drag to move', run: 'Run: first point', riser: 'Riser: click a node or a run',
@@ -490,9 +537,14 @@
     if (ev.key === 'F3') { ev.preventDefault(); toggleAid('osnap'); return; }
     if (ev.key === 'F8') { ev.preventDefault(); toggleAid('ortho'); return; }
     if (ev.key === 'F10') { ev.preventDefault(); toggleAid('polar'); return; }
-    if ((ev.ctrlKey || ev.metaKey) && !typing) {
-      if (ev.key === 'z' && !ev.shiftKey) { ev.preventDefault(); undo(); return; }
-      if (ev.key === 'y' || (ev.key === 'z' && ev.shiftKey) || ev.key === 'Z') { ev.preventDefault(); redo(); return; }
+    if (ev.key === 'F11') { ev.preventDefault(); toggleAid('track'); return; }
+    if (ev.key === 'F9') { ev.preventDefault(); toggleAid('route'); return; }
+    if (ev.key === 'Tab' && tool === 'run' && draft) { ev.preventDefault(); flip = !flip; if (hover && hover.bend !== undefined && cursor) { hover = aim(lastP || cursor); redraw(); } return; }
+    // undo and redo work everywhere but in a field with text of its own (it undoes its own typing)
+    const ownText = typing && !(ev.target === cmdIn && !cmdIn.value);
+    if ((ev.ctrlKey || ev.metaKey) && !ownText) {
+      if (ev.key.toLowerCase() === 'z' && !ev.shiftKey) { ev.preventDefault(); if (!unclick()) undo(); return; }
+      if (ev.key.toLowerCase() === 'y' || (ev.key.toLowerCase() === 'z' && ev.shiftKey)) { ev.preventDefault(); redo(); return; }
       if (ev.key === '=' || ev.key === '+') { ev.preventDefault(); setZoom(zoom * 1.25); return; }
       if (ev.key === '-') { ev.preventDefault(); setZoom(zoom / 1.25); return; }
     }
@@ -513,7 +565,7 @@
     if (k === 'polar' && aids.polar) aids.ortho = false;
     syncAids();
   }
-  function syncAids() { for (const k of ['osnap', 'ortho', 'polar']) $('#' + k).setAttribute('aria-pressed', String(aids[k])); }
+  function syncAids() { for (const k of ['osnap', 'ortho', 'polar', 'track', 'route']) $('#' + k).setAttribute('aria-pressed', String(aids[k])); }
   function deleteSelected() {
     if (selected.run && state.runs[selected.run]) change(() => P.deleteRun(state, selected.run));
     else if (selected.node && state.nodes[selected.node]) change(() => P.deleteNode(state, selected.node));
@@ -791,7 +843,9 @@
   // ---- wiring -------------------------------------------------------------------------------------
   for (const b of document.querySelectorAll('#tools button')) b.addEventListener('click', () => setTool(b.dataset.tool));
   for (const b of document.querySelectorAll('#tabs button')) b.addEventListener('click', () => tab(b.dataset.tab));
-  for (const k of ['osnap', 'ortho', 'polar']) $('#' + k).addEventListener('click', () => toggleAid(k));
+  for (const k of ['osnap', 'ortho', 'polar', 'track', 'route']) $('#' + k).addEventListener('click', () => toggleAid(k));
+  // fit the page once the dialog has its size (it has none while the frame loads hidden)
+  new ResizeObserver(() => { if (!fitted) fit(); }).observe(view);
   $('#polarInc').addEventListener('change', (ev) => { aids.inc = +ev.target.value; });
   $('#baseAngle').addEventListener('change', (ev) => { const a = Number(ev.target.value); aids.base = isFinite(a) ? a : 0; });
   $('#zoomIn').addEventListener('click', () => setZoom(zoom * 1.25));

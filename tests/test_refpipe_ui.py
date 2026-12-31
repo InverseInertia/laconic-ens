@@ -141,3 +141,88 @@ def test_the_overlay_is_printed_at_the_pages_size(page):
     assert m["save"] is True and abs(m["page"]["w"] - 36 * 25.4) < 1e-6 and abs(m["page"]["h"] - 24 * 25.4) < 1e-6
     assert m["svg"].startswith('<svg xmlns="http://www.w3.org/2000/svg" width="2592pt" height="1728pt"')
     assert '<g id="labels">' in m["svg"]
+
+
+def _screen(frame, page_state):
+    """Page points to screen pixels, for the drawing as shown now."""
+    box = frame.locator("#drawing").bounding_box()
+    k = box["width"] / page_state["page"]["w"]
+    return lambda x, y: (box["x"] + x * k, box["y"] + y * k)
+
+
+def _wait_state(page, cond, timeout=10000):
+    page.wait_for_function("document.querySelector('#src').value.includes('#@ state')")
+    for _ in range(timeout // 100):
+        s = state(page)
+        if cond(s):
+            return s
+        page.wait_for_timeout(100)
+    raise AssertionError(f"the state never got there: {state(page)}")
+
+
+def test_the_drawing_opens_fitted_to_the_dialog(page):
+    show(page, empty_sheet(page))
+    frame = opened(page)
+    view, drawing = frame.locator("#view").bounding_box(), frame.locator("#drawing").bounding_box()
+    assert drawing["width"] > 0.8 * view["width"] or drawing["height"] > 0.8 * view["height"]
+
+
+def test_ctrl_z_takes_back_each_change_and_ctrl_y_puts_it_again(page):
+    show(page, empty_sheet(page))
+    frame = opened(page)
+    to = _screen(frame, {"page": {"w": 2592}})
+    frame.locator("button[data-tool=unit]").click()
+    page.mouse.click(*to(500, 500))
+    _wait_state(page, lambda s: len(s["units"]) == 1)
+    frame.locator("button[data-tool=evap]").click()
+    page.mouse.click(*to(900, 700))
+    _wait_state(page, lambda s: len(s["evaps"]) == 1)
+    page.keyboard.press("Control+z")
+    _wait_state(page, lambda s: len(s["evaps"]) == 0 and len(s["units"]) == 1)
+    page.keyboard.press("Control+z")
+    _wait_state(page, lambda s: len(s["units"]) == 0)
+    page.keyboard.press("Control+y")
+    _wait_state(page, lambda s: len(s["units"]) == 1)
+
+
+def test_a_run_to_an_evaporator_is_routed_square_with_one_bend(page):
+    show(page, empty_sheet(page))
+    frame = opened(page)
+    to = _screen(frame, {"page": {"w": 2592}})
+    frame.locator("button[data-tool=unit]").click()
+    page.mouse.click(*to(500, 500))
+    frame.locator("button[data-tool=evap]").click()
+    page.mouse.click(*to(900, 700))
+    s = _wait_state(page, lambda s: len(s["evaps"]) == 1 and len(s["units"]) == 1)
+    u = s["nodes"][next(iter(s["units"].values()))["node"]]
+    e = s["nodes"][next(iter(s["evaps"].values()))["node"]]
+    frame.locator("button[data-tool=run]").click()
+    page.mouse.click(*to(u["x"] + 4, u["y"] + 3))     # anywhere on the unit's symbol
+    page.mouse.move(*to(e["x"] - 3, e["y"] + 4))
+    page.keyboard.press("Tab")                          # the other bend: down first, then across
+    page.mouse.click(*to(e["x"] - 3, e["y"] + 4))
+    s = _wait_state(page, lambda s: len(s["runs"]) == 1)
+    run = next(iter(s["runs"].values()))
+    assert (run["a"], run["b"]) == (next(iter(s["units"].values()))["node"], next(iter(s["evaps"].values()))["node"])
+    assert run["pts"] == [[u["x"], e["y"]]]
+
+
+def test_tracking_puts_a_bend_square_to_the_evaporator(page):
+    show(page, empty_sheet(page))
+    frame = opened(page)
+    to = _screen(frame, {"page": {"w": 2592}})
+    frame.locator("button[data-tool=evap]").click()
+    page.mouse.click(*to(900, 700))
+    s = _wait_state(page, lambda s: len(s["evaps"]) == 1)
+    e = s["nodes"][next(iter(s["evaps"].values()))["node"]]
+    frame.locator("#route").click()                     # route off: the bend is placed by hand
+    frame.locator("button[data-tool=run]").click()
+    page.mouse.click(*to(500, 500))
+    page.mouse.move(*to(e["x"] + 0.7, 520))             # straight down from the start, level with the evaporator
+    page.mouse.move(*to(500.4, e["y"] + 0.6))
+    page.mouse.click(*to(500.4, e["y"] + 0.6))
+    page.mouse.click(*to(e["x"], e["y"]))
+    s = _wait_state(page, lambda s: len(s["runs"]) == 1)
+    run = next(iter(s["runs"].values()))
+    start = s["nodes"][run["a"]]
+    assert run["pts"] == [[start["x"], e["y"]]]

@@ -103,6 +103,7 @@
     out.show = { ...b.show, ...(s.show || {}) };
     for (const k of ['nodes', 'runs', 'units', 'evaps']) out[k] = s[k] && typeof s[k] === 'object' ? s[k] : {};
     out.unplaced = Array.isArray(s.unplaced) ? s.unplaced : [];
+    delete out.by;   // the version LENS stamps on the state it saves, not part of the drawing
     for (const r of Object.values(out.runs)) if (!Array.isArray(r.pts)) r.pts = [];
     let top = 0;
     for (const k of ['nodes', 'runs', 'units', 'evaps']) for (const id of Object.keys(out[k])) top = Math.max(top, +(id.match(/\d+$/) || [0])[0]);
@@ -797,6 +798,60 @@
     return cands[0];
   }
 
+  /* Object tracking: the point the pointer means when it lines up with a tracking point (a node, a unit, an
+     evaporator) along the drawing's ortho or polar directions, or `null`. opts: {points: [[x, y], ...],
+     from: the run's last point (its ortho or polar ray counts as a line too), base: the drawing angle,
+     ortho: 0° and 90° only, inc: the polar increment (degrees)}. Where two lines cross near the pointer, their
+     crossing (the second-to-last bend square to the evaporator, say); else the nearest point on one line.
+     Returns {pt, lines: [[x1, y1, x2, y2], ...]} with the lines from their points to pt, to draw. */
+  function track(c, tol, opts = {}) {
+    const base = (opts.base || 0) * Math.PI / 180, step = (opts.ortho || !opts.inc ? 90 : opts.inc) * Math.PI / 180;
+    const dirs = [];
+    for (let a = 0; a < Math.PI - 1e-9; a += step) dirs.push([Math.cos(base + a), Math.sin(base + a)]);
+    const lines = [];   // {q, u, d (pointer's distance from it), foot}
+    const consider = (q, kind) => {
+      for (const u of dirs) {
+        const t = (c[0] - q[0]) * u[0] + (c[1] - q[1]) * u[1], foot = [q[0] + u[0] * t, q[1] + u[1] * t], d = dist(foot, c);
+        if (d <= tol && Math.abs(t) > 1e-6) lines.push({ q, u, d, foot, kind });
+      }
+    };
+    if (opts.from) consider(opts.from, 'from');
+    for (const q of opts.points || []) if (!opts.from || dist(q, opts.from) > 1e-6) consider(q, 'point');
+    if (!lines.length) return null;
+    lines.sort((a, b) => a.d - b.d);
+    // two lines that cross near the pointer: their crossing
+    let best = null;
+    for (let i = 0; i < lines.length; i++) for (let j = i + 1; j < lines.length; j++) {
+      const a = lines[i], b = lines[j], den = a.u[0] * b.u[1] - a.u[1] * b.u[0];
+      if (Math.abs(den) < 1e-9) continue;
+      const t = ((b.q[0] - a.q[0]) * b.u[1] - (b.q[1] - a.q[1]) * b.u[0]) / den;
+      const x = [a.q[0] + a.u[0] * t, a.q[1] + a.u[1] * t], d = dist(x, c);
+      if (d <= tol * 1.5 && (!best || d < best.d)) best = { pt: x, d, used: [a, b] };
+    }
+    if (best) return { pt: best.pt, lines: best.used.map((l) => [l.q[0], l.q[1], best.pt[0], best.pt[1]]), cross: true };
+    // one line: a point's alignment before the run's own ray (ortho and polar do that already)
+    const one = lines.find((l) => l.kind === 'point') || lines[0];
+    return { pt: one.foot, lines: [[one.q[0], one.q[1], one.foot[0], one.foot[1]]], cross: false };
+  }
+
+  /* A run from `from` to `to` square to the drawing angle `base`: the bend between them, as [] when they line
+     up already, else [[x, y]]. It goes on in the direction `prev` ([dx, dy], the run's last leg) when that is
+     one of the two legs, so the bend is the only fitting; else it takes the longer leg first. `flip` takes the
+     other bend. */
+  function route(from, to, opts = {}) {
+    const b = (opts.base || 0) * Math.PI / 180, ux = [Math.cos(b), Math.sin(b)], uy = [-Math.sin(b), Math.cos(b)];
+    const dx = (to[0] - from[0]) * ux[0] + (to[1] - from[1]) * ux[1], dy = (to[0] - from[0]) * uy[0] + (to[1] - from[1]) * uy[1];
+    if (Math.abs(dx) < 1e-6 || Math.abs(dy) < 1e-6) return [];
+    let xFirst = Math.abs(dx) >= Math.abs(dy);
+    if (opts.prev && Math.hypot(opts.prev[0], opts.prev[1]) > 1e-9) {
+      const L = Math.hypot(opts.prev[0], opts.prev[1]), px = (opts.prev[0] * ux[0] + opts.prev[1] * ux[1]) / L, py = (opts.prev[0] * uy[0] + opts.prev[1] * uy[1]) / L;
+      if (Math.abs(px) > 0.999 && Math.sign(px) === Math.sign(dx)) xFirst = true;
+      else if (Math.abs(py) > 0.999 && Math.sign(py) === Math.sign(dy)) xFirst = false;
+    }
+    if (opts.flip) xFirst = !xFirst;
+    return [xFirst ? [from[0] + ux[0] * dx, from[1] + ux[1] * dx] : [from[0] + uy[0] * dy, from[1] + uy[1] * dy]];
+  }
+
   // ---- editing (each changes the state in place and returns what it made) --------------------------------
   function addNode(state, pt, z = 0) { const id = fresh(state, 'n'); state.nodes[id] = { x: pt[0], y: pt[1], z }; return id; }
   function addRun(state, a, b, pts = []) { const id = fresh(state, 'r'); state.runs[id] = { a, b, pts: pts.map((p) => [p[0], p[1]]) }; return id; }
@@ -969,7 +1024,7 @@
 
   const api = { PT, FITTINGS, BASES, ACR, SETTINGS, UNITS, UNIT_LABEL, LOADS, blank, normalize, byAge, path, planLength, runGeometry, runLength, analyze,
     unitName, evapName, load, setting, outputs, flatten, results, FLAGS, flagText, fraction, sizeText, feet, label, labelText, labelSvg, anchor, layout,
-    placeLabels, leaderSvg, overlay, draw, fmt, fmtLoad, parseLength, typedPoint, constrain, nearestOn, snap, addNode, addRun, splitRun, splitAtBend,
+    placeLabels, leaderSvg, overlay, draw, fmt, fmtLoad, parseLength, typedPoint, constrain, nearestOn, snap, track, route, addNode, addRun, splitRun, splitAtBend,
     deleteNode, deleteRun, prune, mergeAt, addRiser, placeUnit, placeEvap, moveNode, loadUnit, parseLoads, mergeLoads, example, num, ftPerPt };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RefPipe = api;
